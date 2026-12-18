@@ -37,7 +37,8 @@ public class FgImageExpandTest {
     "docker.io/cockroachdb/cockroach",
     "docker.io/busybox:latest",
     "docker.io/drone/drone-runner-docker:linux-amd64",
-    "docker.io/grycap/cowsay:latest"
+    "docker.io/grycap/cowsay:latest",
+    "docker.io/dullage/flatnotes:v5.5.5"
     // add more known-problematic image refs here
   );
 

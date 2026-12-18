@@ -240,6 +240,15 @@ static int contains_dotdot(const char *path) {
     return 0;
 }
 
+static int copy_path(char *dst, size_t dst_len, const char *src) {
+    size_t n = strlen(src);
+    if (n >= dst_len) {
+        return -ENAMETOOLONG;
+    }
+    memcpy(dst, src, n + 1);
+    return 0;
+}
+
 static int skip_padding(int fd, long long size) {
     long long pad = (TAR_BLOCK - (size % TAR_BLOCK)) % TAR_BLOCK;
     if (pad == 0) {
@@ -271,8 +280,8 @@ static int read_entry_data(int fd, long long size, char *out, size_t out_len) {
     return skip_padding(fd, size);
 }
 
-static void parse_pax(const char *buf,
-                      char *path, bool *has_path, char *link, bool *has_link, long long *size, bool *has_size) {
+static int parse_pax(const char *buf,
+                     char *path, bool *has_path, char *link, bool *has_link, long long *size, bool *has_size) {
     const char *p = buf;
     while (*p) {
         char *end = NULL;
@@ -293,10 +302,18 @@ static void parse_pax(const char *buf,
                 vlen--;
             }
             if (klen == 4 && strncmp(rec, "path", 4) == 0) {
-                snprintf(path, NAME_MAX_LEN, "%.*s", (int) vlen, eq + 1);
+                if (vlen >= NAME_MAX_LEN) {
+                    return -ENAMETOOLONG;
+                }
+                memcpy(path, eq + 1, vlen);
+                path[vlen] = '\0';
                 *has_path = true;
             } else if (klen == 8 && strncmp(rec, "linkpath", 8) == 0) {
-                snprintf(link, NAME_MAX_LEN, "%.*s", (int) vlen, eq + 1);
+                if (vlen >= NAME_MAX_LEN) {
+                    return -ENAMETOOLONG;
+                }
+                memcpy(link, eq + 1, vlen);
+                link[vlen] = '\0';
                 *has_link = true;
             } else if (klen == 4 && strncmp(rec, "size", 4) == 0) {
                 *size = strtoll(eq + 1, NULL, 10);
@@ -305,6 +322,7 @@ static void parse_pax(const char *buf,
         }
         p += len;
     }
+    return 0;
 }
 
 int fg_extract_tar(int root_fd, const char *tar_path) {
@@ -314,8 +332,8 @@ int fg_extract_tar(int root_fd, const char *tar_path) {
     }
 
     unsigned char hdr[TAR_BLOCK];
-    char long_name[NAME_MAX_LEN];
-    char long_link[NAME_MAX_LEN];
+    char long_name[NAME_MAX_LEN + 1];
+    char long_link[NAME_MAX_LEN + 1];
     char pax_path[NAME_MAX_LEN];
     char pax_link[NAME_MAX_LEN];
     bool has_long_name = false, has_long_link = false;
@@ -344,10 +362,18 @@ int fg_extract_tar(int root_fd, const char *tar_path) {
         long long size = parse_octal(hdr + 124, 12);
 
         if (type == 'L' || type == 'K') {
+            if (size < 0 || size > NAME_MAX_LEN) {
+                result = -ENAMETOOLONG;
+                break;
+            }
             char *dst = (type == 'L') ? long_name : long_link;
-            rc = read_entry_data(fd, size, dst, NAME_MAX_LEN);
+            rc = read_entry_data(fd, size, dst, sizeof(long_name));
             if (rc != 0) {
                 result = rc;
+                break;
+            }
+            if (strlen(dst) >= NAME_MAX_LEN) {
+                result = -ENAMETOOLONG;
                 break;
             }
             if (type == 'L') {
@@ -370,7 +396,12 @@ int fg_extract_tar(int root_fd, const char *tar_path) {
                 break;
             }
             if (type == 'x') {
-                parse_pax(buf, pax_path, &has_pax_path, pax_link, &has_pax_link, &pax_size, &has_pax_size);
+                rc = parse_pax(buf, pax_path, &has_pax_path, pax_link, &has_pax_link, &pax_size, &has_pax_size);
+                if (rc != 0) {
+                    free(buf);
+                    result = rc;
+                    break;
+                }
             }
             free(buf);
             continue;
@@ -378,27 +409,50 @@ int fg_extract_tar(int root_fd, const char *tar_path) {
 
         char name[NAME_MAX_LEN];
         char link[NAME_MAX_LEN];
+        char hdr_name[101];
+        memcpy(hdr_name, hdr, 100);
+        hdr_name[100] = '\0';
+
+        int prc;
         if (has_long_name) {
-            snprintf(name, sizeof(name), "%s", long_name);
+            prc = copy_path(name, sizeof(name), long_name);
         } else if (has_pax_path) {
-            snprintf(name, sizeof(name), "%s", pax_path);
+            prc = copy_path(name, sizeof(name), pax_path);
         } else {
             char prefix[156];
             memcpy(prefix, hdr + 345, 155);
             prefix[155] = '\0';
             if (prefix[0] != '\0' && strncmp((char *) hdr + 257, "ustar", 5) == 0) {
-                snprintf(name, sizeof(name), "%s/%s", prefix, hdr);
+                size_t plen = strlen(prefix);
+                size_t nlen = strlen(hdr_name);
+                if (plen + 1 + nlen >= NAME_MAX_LEN) {
+                    prc = -ENAMETOOLONG;
+                } else {
+                    memcpy(name, prefix, plen);
+                    name[plen] = '/';
+                    memcpy(name + plen + 1, hdr_name, nlen + 1);
+                    prc = 0;
+                }
             } else {
-                snprintf(name, sizeof(name), "%s", hdr);
+                prc = copy_path(name, sizeof(name), hdr_name);
             }
         }
+        if (prc != 0) {
+            result = prc;
+            break;
+        }
         if (has_long_link) {
-            snprintf(link, sizeof(link), "%s", long_link);
+            prc = copy_path(link, sizeof(link), long_link);
         } else if (has_pax_link) {
-            snprintf(link, sizeof(link), "%s", pax_link);
+            prc = copy_path(link, sizeof(link), pax_link);
         } else {
             memcpy(link, hdr + 157, 100);
             link[100] = '\0';
+            prc = 0;
+        }
+        if (prc != 0) {
+            result = prc;
+            break;
         }
         if (has_pax_size) {
             size = pax_size;
@@ -454,7 +508,7 @@ int fg_extract_tar(int root_fd, const char *tar_path) {
          * Symlink targets are stored verbatim (e.g. /etc/mtab -> ../proc/mounts),
          * so only hardlink sources are additionally checked. */
         if (name[0] == '/' || contains_dotdot(name)
-            || (type == '1' && contains_dotdot(link))) {
+            || (type == '1' && (link[0] == '/' || contains_dotdot(link)))) {
             result = -EINVAL;
             break;
         }
