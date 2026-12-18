@@ -5,19 +5,15 @@ roadmap and current progress; this file covers conventions and how to work here.
 
 ## What this project is
 
-A migration of the Firecracker-based micro-VM manager (`../frag-falcon-main`, the
-old sources; **do not edit it**) to **libkrun 2.0**. OCI/Docker images are pulled and
-run as microVMs whose rootfs is a **host directory shared via virtiofs** (no raw
-disk images). The UI is later restructured to follow the element layout of
-`../dockge` while keeping our own Java (murmux/ronove/shax) backend.
+A micro-VM manager built on **libkrun 2.0**. OCI/Docker images are pulled and run
+as microVMs whose rootfs is a **host directory shared via virtiofs** (no raw disk
+images), with a stack-oriented Java (murmux/ronove/shax) backend and Preact UI.
 
 Reference material (read-only, outside this repo):
 
 - `../libkrun-build/out/include/{libkrun.h,libkrun_init.h}` — C headers (source of truth).
-- `../libkrun-build/out/lib64` and `../libkrun-build/out/lib/x86_64-linux-gnu` — native libs.
+- `../libkrun-build/out/lib/x86_64-linux-gnu` — native libs.
 - `../libkrun-build/src/libkrun/` — libkrun C sources; `examples/chroot_vm.c` is the canonical builder-API example.
-- `../frag-falcon-main/` — old Java/Go/JNI sources to port from.
-- `../dockge/frontend/src/` — UX reference.
 
 ## Build & test
 
@@ -194,10 +190,9 @@ CAVEATS §4 and §14–§15.
 
 ## UI direction (when the UI milestone starts)
 
-- Keep the **Preact** codebase; restructure it to mirror dockge's UX element layout
-  (master/detail stack list, status pills, action button groups, streaming terminal).
-- Adopt the `vf-*` design system by copying `main.scss`/`fonts.scss` from
-  `../vgmusic-restoration/vgr-funding/vf-ui/res/`; add widget classes as needed.
+- Keep the **Preact** codebase; structure it as a master/detail stack dashboard
+  (stack list, status pills, action button groups, streaming terminal).
+- Follow the `vf-*` design system and add widget classes as needed.
 - Networking target is **virtio-net + TAP + bridge** (reuse the native TAP/DHCP code).
 
 ## Memory (Engram)

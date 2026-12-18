@@ -14,9 +14,9 @@ public class FgVmIdTest {
 
   static {
     it("derives a deterministic, stable VM id", () -> {
-      var a = FgVmId.of("crow", "server");
-      var b = FgVmId.of("crow", "server");
-      var c = FgVmId.of("crow", "agent-0");
+      var a = FgVmId.of("stack-a", "service");
+      var b = FgVmId.of("stack-a", "service");
+      var c = FgVmId.of("stack-a", "worker-0");
       assertEquals(a, b);
       assertNotEquals(a, c);
       assertTrue(!a.isEmpty() && a.length() <= 8);

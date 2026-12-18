@@ -43,9 +43,8 @@ docker run --network host ...
 Use `--storage-driver=vfs` because the guest rootfs is a virtiofs share rather
 than a local overlay filesystem. Containers use the guest's network namespace
 with host networking; the microVM boundary still isolates nested containers from
-the host. For Crow agents, set `CROW_BACKEND_DOCKER_NETWORK=host` as well. Default
-Docker bridge networking remains unavailable until the bundled guest kernel
-includes the required netfilter/NAT support. See
+the host. Default Docker bridge networking remains unavailable until the bundled
+guest kernel includes the required netfilter/NAT support. See
 [CAVEATS §21](https://github.com/vaccovecrana/frag-falcon/blob/main/CAVEATS.md).
 
 ## Logs

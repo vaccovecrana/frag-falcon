@@ -237,7 +237,7 @@ must never be exposed publicly; run it behind a private LAN segment or a VPN.
   `Cmd` only (no entrypoint) → the command is `argv[0]`. The stack service
   overrides are carried through `FgVm` unmerged so the resolver has both the
   image metadata (`image.json`)   and the overrides. Without this, a compose file
-  that sets only `command` (as dockge exports) would drop the image entrypoint
+  that sets only `command` (as some Compose exporters do) would drop the image entrypoint
   and fail to run the workload.
 - **`environment` also follows Docker semantics**, resolved in `FgVmLaunch.env`:
   image `ENV` is inherited and service `environment:` entries override per key.
@@ -520,8 +520,7 @@ docker run --network host ...
 
 `vfs` is required because the guest rootfs is a virtiofs share. `bridge=none`
 and host networking avoid the missing NAT support; nested containers remain
-isolated from the host by the microVM boundary. Crow agents should also set
-`CROW_BACKEND_DOCKER_NETWORK=host`. See
+isolated from the host by the microVM boundary. See
 [docs/40-networking-and-logs.md](docs/40-networking-and-logs.md#docker-in-vm-networking).
 
 
