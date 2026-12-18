@@ -13,12 +13,14 @@ import java.util.List;
 
 import static j8spec.J8Spec.it;
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertNull;
 
 /**
  * Regression: an OCI image whose config carries an empty {@code WorkingDir}
- * (e.g. grycap/cowsay) must not produce {@code --workdir ""}. The guest init
- * {@code chdir("")} fails and exits before the workload runs, so the VM appears
- * to hang with no console output.
+ * (e.g. grycap/cowsay) must not produce {@code --workdir ""}; the launcher must
+ * omit {@code --workdir} so {@code fg_vmm} defaults to {@code "/"}. The guest
+ * init {@code chdir("")} fails and exits before the workload runs, so the VM
+ * appears to hang with no console output.
  */
 @DefinedOrder
 @RunWith(J8SpecRunner.class)
@@ -42,16 +44,22 @@ public class FgVmLaunchTest {
   }
 
   static {
-    it("falls back to / for an empty image working dir", () -> {
-      assertEquals("/", workdirOf(vmWith("")));
+    it("omits --workdir for an empty image working dir", () -> {
+      var vm = vmWith("");
+      assertNull(FgVmLaunch.workingDir(vm));
+      assertNull(workdirOf(vm));
     });
 
-    it("falls back to / for a blank image working dir", () -> {
-      assertEquals("/", workdirOf(vmWith("   ")));
+    it("omits --workdir for a blank image working dir", () -> {
+      var vm = vmWith("   ");
+      assertNull(FgVmLaunch.workingDir(vm));
+      assertNull(workdirOf(vm));
     });
 
-    it("falls back to / for a null image working dir", () -> {
-      assertEquals("/", workdirOf(vmWith(null)));
+    it("omits --workdir for a null image working dir", () -> {
+      var vm = vmWith(null);
+      assertNull(FgVmLaunch.workingDir(vm));
+      assertNull(workdirOf(vm));
     });
 
     it("keeps an explicit image working dir", () -> {

@@ -34,6 +34,11 @@ public class FgWorkingDirTest {
   }
 
   static {
+    it("accepts an unset working directory and delegates the default to fg_vmm", () -> {
+      var vmRoot = tempVmRoot();
+      FgVmSvc.validateWorkingDir(vm(), vmRoot);
+    });
+
     it("accepts an existing working directory in the rootfs", () -> {
       var vmRoot = tempVmRoot();
       Files.createDirectories(new File(vmRoot, "rootfs/srv/app").toPath());

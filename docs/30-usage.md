@@ -55,7 +55,8 @@ GET    /api/v1/host             hypervisor host name (browser tab title)
   [Volume ownership and UID mapping](20-deployment.md#volume-ownership-and-uid-mapping).
 - **working_dir**: optional per-service working directory override. It must be
   an absolute path and takes precedence over the image's `WorkingDir`; omitted
-  or blank values inherit the image `WorkingDir`, falling back to `/`. The
+  or blank values inherit the image `WorkingDir`, and if neither is set the
+  launcher runs in `/`. The
   resolved directory must already exist in the image rootfs or be provided by a
   volume mount; otherwise the service fails to start with an error asking you to
   create that directory.

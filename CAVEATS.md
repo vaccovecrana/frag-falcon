@@ -248,7 +248,8 @@ must never be exposed publicly; run it behind a private LAN segment or a VPN.
   warning; it is **not** a host-environment passthrough.
 - **`working_dir`** is resolved in `FgVmLaunch.workingDir`: a non-blank service
   `working_dir` overrides the image `WorkingDir`; otherwise the image value is
-  inherited, falling back to `/`. Non-blank values must be absolute. Unlike
+  inherited. When neither is set, `--workdir` is omitted and `fg_vmm` defaults to
+  `/`. Non-blank values must be absolute. Unlike
   Docker, missing directories are not created automatically: the resolved
   working directory must exist in the image rootfs or volume mount path, or
   service start fails with an explicit error. This validation runs in

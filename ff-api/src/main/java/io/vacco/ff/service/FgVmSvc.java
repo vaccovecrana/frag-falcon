@@ -123,6 +123,9 @@ public class FgVmSvc {
 
   public static void validateWorkingDir(FgVm vm, File vmRoot) {
     var workdir = FgVmLaunch.workingDir(vm);
+    if (workdir == null) {
+      return;
+    }
     if (!workingDirExists(vm, vmRoot, workdir)) {
       throw new IllegalStateException(
         "Working directory [" + workdir + "] does not exist in the guest rootfs; "

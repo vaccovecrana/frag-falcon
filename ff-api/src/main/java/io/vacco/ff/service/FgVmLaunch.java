@@ -25,8 +25,11 @@ public class FgVmLaunch {
     a.add("--ram");
     a.add(Integer.toString(vm.machine.ramMib));
 
-    a.add("--workdir");
-    a.add(workingDir(vm));
+    var workdir = workingDir(vm);
+    if (workdir != null) {
+      a.add("--workdir");
+      a.add(workdir);
+    }
 
     a.add("--log-file");
     a.add(FgVmSvc.logOf(vmRoot).getAbsolutePath());
@@ -60,7 +63,7 @@ public class FgVmLaunch {
     if (vm.image != null && vm.image.workingDir != null && !vm.image.workingDir.isBlank()) {
       return vm.image.workingDir;
     }
-    return "/";
+    return null;
   }
 
   /**

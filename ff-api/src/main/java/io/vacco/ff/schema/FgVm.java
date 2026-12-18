@@ -31,7 +31,8 @@ public class FgVm {
 
   /**
    * Service-level working directory override. {@code null}/blank inherits the
-   * image's {@code WorkingDir}, falling back to {@code "/"}.
+   * image's {@code WorkingDir}; if neither is set, {@code fg_vmm} defaults to
+   * {@code "/"}.
    */
   public String workingDir;
 
