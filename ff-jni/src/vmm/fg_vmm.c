@@ -706,16 +706,17 @@ int main(int argc, char **argv) {
     KrunInitBuilder init_builder = krun_init_config_builder();
     check_handle(init_builder, "krun_init_config_builder");
     for (int i = 0; i < command_count; i++) {
-        krun_init_builder_arg(&init_builder, KRUN_STR(command[i]));
+        krun_init_builder_arg(init_builder, KRUN_STR(command[i]));
     }
     for (int i = 0; i < env_count; i++) {
-        krun_init_builder_env_var(&init_builder, KRUN_STR(envs[i]));
+        krun_init_builder_env_var(init_builder, KRUN_STR(envs[i]));
     }
-    krun_init_builder_workdir(&init_builder, KRUN_STR(workdir));
+    krun_init_builder_workdir(init_builder, KRUN_PATH(workdir));
     if (tap_name != NULL && dhcp_enabled) {
-        krun_init_builder_dhcp(&init_builder, true);
+        krun_init_builder_dhcp(init_builder, true);
+        krun_init_builder_dhcp_renew(init_builder, true);
     }
-    KrunInitConfig init_config = krun_init_builder_build(&init_builder);
+    KrunInitConfig init_config = krun_init_builder_build(init_builder);
     check_handle(init_config, "krun_init_builder_build");
     check_result(krun_init_config_apply(init_config, overlay, payload, &krun_err),
                  "krun_init_config_apply");
@@ -731,7 +732,7 @@ int main(int argc, char **argv) {
     check_handle(console, "krun_console_builder_build");
     krun_mmio_device_manager_add(devices, console);
 
-    KrunFsDevice rootfs = krun_fs_device_new(KRUN_STR(rootfs_tag), KRUN_STR(rootfs_dir), &krun_err);
+    KrunFsDevice rootfs = krun_fs_device_new(KRUN_STR(rootfs_tag), KRUN_PATH(rootfs_dir), &krun_err);
     check_handle(rootfs, "krun_fs_device_new");
     krun_fs_device_set_overlay(rootfs, overlay);
     krun_mmio_device_manager_add(devices, rootfs);
@@ -743,7 +744,7 @@ int main(int argc, char **argv) {
 
     if (tap_name != NULL) {
         KrunNetDevice net = krun_net_device_new_tap(
-            KRUN_STR("net0"), KRUN_STR(tap_name), KRUN_BYTES(guest_mac),
+            KRUN_STR("net0"), KRUN_STR(tap_name), guest_mac,
             FG_COMPAT_NET_FEATURES, &krun_err);
         check_handle(net, "krun_net_device_new_tap");
         krun_mmio_device_manager_add(devices, net);
@@ -752,17 +753,18 @@ int main(int argc, char **argv) {
 
     KrunVmmBuilder vmm_builder = krun_vmm_builder_new();
     check_handle(vmm_builder, "krun_vmm_builder_new");
-    check_result(krun_vmm_builder_vcpus(&vmm_builder, (uint8_t) vcpus, &krun_err),
+    check_result(krun_vmm_builder_vcpus(vmm_builder, (uint8_t) vcpus, &krun_err),
                  "krun_vmm_builder_vcpus");
-    check_result(krun_vmm_builder_ram_mib(&vmm_builder, (uint32_t) ram_mib, &krun_err),
+    check_result(krun_vmm_builder_ram_mib(vmm_builder, (uint32_t) ram_mib, &krun_err),
                  "krun_vmm_builder_ram_mib");
-    krun_vmm_builder_payload(&vmm_builder, payload);
-    krun_vmm_builder_devices(&vmm_builder, devices);
+    krun_vmm_builder_payload(vmm_builder, payload);
+    krun_vmm_builder_devices(vmm_builder, devices);
 
-    KrunVmm vmm = krun_vmm_builder_build(&vmm_builder, &krun_err);
+    KrunVmm vmm = krun_vmm_builder_build(vmm_builder, &krun_err);
     check_handle(vmm, "krun_vmm_builder_build");
 
-    /* Never returns: libkrun _exit()s this process when the guest exits. */
-    krun_vmm_run(vmm);
+    /* Never returns on success: libkrun _exit()s this process when the guest exits. */
+    KrunResult run_result = krun_vmm_run_and_exit(vmm, &krun_err);
+    check_result(run_result, "krun_vmm_run_and_exit");
     return 0;
 }

@@ -19,7 +19,7 @@ provides, and track progress with the milestones below.
 | M1 — "Hello VM"                | ✅ Done | First via Java/FFM; later superseded by the native C launcher (see M3).                                                                                                                                              |
 | M2 — Container as microVM      | ✅ Done | `ff-oci` (persistent cache) + child-process boot; Alpine prints to console.                                                                                                                                          |
 | M3 — Host volumes              | ✅ Done | Native C launcher in `ff-jni`; host-dir volumes via bind mounts; `ff-krun`/`ff-vmm` retired.                                                                                                                         |
-| M4 — Networking (TAP + bridge) | ✅ Done | Launcher `--tap`/`--mac` + DHCP; host tap lifecycle via `--tap-up`/`--tap-down`; libkrun DHCP patched to retry (see `CAVEATS.md`).                                                                                   |
+| M4 — Networking (TAP + bridge) | ✅ Done | Launcher `--tap`/`--mac` + DHCP; host tap lifecycle via `--tap-up`/`--tap-down`; libkrun DHCP retry and lease renewal enabled via `dhcp_renew` (see `CAVEATS.md`).                                                    |
 | M5 — Supervisor + REST API     | ✅ Done | M5a VM lifecycle + M5b stacks/topo/REST/supervisor; launcher-owned bounded log ring implemented (`CAVEATS.md` §12); 16 tests green.                                                                                  |
 | M6 — dockge-structured UI      | ✅ Done | Preact SPA (`ff-ui`) with the vf-* design system: master/detail stack list, stack detail (status/services/logs/provision progress), YAML↔form two-way editor, deploy/save/start/stop/update/delete; served by `flc`. |
 | M7 — Packaging, tests, docs    | ✅ Done | Flat `tar.gz`: GraalVM native `ff-app` + `fg_vmm` + libkrun libs; ronove Graal reflect config; README + systemd example. CI deferred.                                                                                |
@@ -27,23 +27,24 @@ provides, and track progress with the milestones below.
 ### Progress log
 
 - **M0** (`f3dd0d0`): repo skeleton, vendored `libkrun.so.2` / `libkrun_init.so` /
-  `libkrunfw.so.5`, FFM smoke test.
+  `libkrunfw.so.6`, FFM smoke test.
 - **Naming convention** (`6584993`): all Java classes use the `Fg` prefix.
 - **M1/M2** (`8ce215c`): `ff-oci`, Java/FFM builder bindings, `ff-vmm`, centralized
   `ff-test`, Alpine boot integration test.
 - **M3** (uncommitted): retired `ff-krun`/`ff-vmm`; reinstated the native `ff-jni`
   module; rewrote the launcher in C (`ff-jni/src/vmm/fg_vmm.c`); host-directory
   volumes via bind mounts; `FgProc` spawns/tags/re-discovers VMs.
-- **M4**: bridged TAP + in-guest DHCP. Patched libkrun's DHCP client to retry
-  (single-shot 100 ms was too aggressive for a TAP/bridge) — the patch lives in
+- **M4**: bridged TAP + in-guest DHCP. libkrun's DHCP client retries the initial
+  exchange and renews leases at T1/T2 via upstream PR #917 (`dhcp_renew`),
+  built/vendored from
   [`libkrun-build`](https://github.com/vaccovecrana/libkrun-build); tab/VM
   re-discovery now matches `/proc/<pid>/comm` because cap'd launchers are
   non-dumpable. See `CAVEATS.md` §1.
 
 ### Key discoveries (folded into implementation)
 
-- **`krun_vmm_run` never returns.** libkrun calls `libc::_exit(exit_code)` when the
-  guest shuts down (`src/libkrun/src/vmm/mod.rs:409`, `api/vmm_builder.rs:282`).
+- **`krun_vmm_run_and_exit` never returns.** libkrun calls `libc::_exit(exit_code)`
+  when the guest shuts down (`src/libkrun/src/vmm/mod.rs:409`, `api/vmm_builder.rs:282`).
   This makes process-per-VM (D1) **mandatory**; a VM must never share the
   hypervisor's (or a test runner's) JVM.
 - **libkrun's built-in init only applies `tmpfs` mounts.** It does not mount extra
@@ -132,7 +133,7 @@ ff-jni    ✅ Host primitives (JNI) + the native C VM launcher.
           ├─ src/fg/{fg_proc,fg_tap,fg_raw}.c/.h   process spawn/tag, TAP/bridge, raw sockets
           ├─ src/jni/fg_jni.c + io/vacco/ff/net/{FgJni,FgProc}.java
           ├─ src/vmm/fg_vmm.c   native launcher (links libkrun + libkrun_init)
-          └─ vendored libkrun.so.2 / libkrun_init.so / libkrunfw.so.5
+          └─ vendored libkrun.so.2 / libkrun_init.so / libkrunfw.so.6
 ff-oci    ✅ OCI registry client + tar extraction to a host rootfs, with a
           persistent content-addressable blob cache. (gson + slf4j-api)
 ff-api    🔄 Domain model + VM lifecycle services (M5a done: FgVm/FgVmSvc/FgVmId).
@@ -154,8 +155,8 @@ Dependency direction: `ff-oci` is standalone; `ff-api` → `ff-jni`, `ff-oci`;
 - **Spawn:** the hypervisor spawns one native launcher (`ff-jni`'s `fg_vmm`) per VM
   via `FgProc.spawn` → `fg_proc.c` (`fork` + `setsid`, stdin `/dev/null`, stdout/stderr
   → `vm.log`, `LD_LIBRARY_PATH` set to the extracted libs). The launcher builds the
-  libkrun VMM and calls `krun_vmm_run`, which **never returns** — libkrun `_exit()`s
-  the process when the guest exits (see §0).
+  libkrun VMM and calls `krun_vmm_run_and_exit`, which **never returns** on success
+  — libkrun `_exit()`s the process when the guest exits (see §0).
 - **Volumes (M3):** the launcher `unshare`s a mount namespace and **bind-mounts each
   host directory into the rootfs directory** at its guest path, then shares that one
   rootfs directory via virtiofs. Because libkrun's passthrough follows submounts, the
@@ -201,7 +202,7 @@ No boot source, no drives, no kernel path, no socket path.
   gitflow/ronove plugins.
 - Verify `io.vacco.oss.gitflow` v1.0.1 and ronove 1.2.6 resolve/run under Gradle 9
   (rebuild/publish the local siblings `murmux`/`ronove`/`shax` if not).
-- Vendor `libkrun.so.2`, `libkrun_init.so`, `libkrunfw.so.5` into `ff-krun` resources.
+- Vendor `libkrun.so.2`, `libkrun_init.so`, `libkrunfw.so.6` into `ff-krun` resources.
 - **Exit:** `gradle build` succeeds; a trivial FFM test calls `krun_check_nested_virt()`
   and `krun_init_log()`.
 
@@ -263,10 +264,10 @@ No boot source, no drives, no kernel path, no socket path.
 
 ## 8. Risks & gotchas
 
-1. `krun_vmm_run` **never returns**: libkrun `_exit()`s its host process on guest
-   shutdown, so there is no in-process stop. This is why VMs run process-per-VM;
-   plan for SIGKILL.
-2. `libkrunfw.so.5` is `dlopen`'d **by soname** inside libkrun. The launcher relies
+1. `krun_vmm_run_and_exit` **never returns on success**: libkrun `_exit()`s its
+   host process on guest shutdown, so there is no in-process stop. This is why VMs
+   run process-per-VM; plan for SIGKILL.
+2. `libkrunfw.so.6` is `dlopen`'d **by soname** inside libkrun. The launcher relies
    on `LD_LIBRARY_PATH` (set by `FgProc` to the extracted libs dir) to resolve it.
 3. **Volume mounts need a mount namespace**: `CLONE_NEWNS` as root,
    `CLONE_NEWUSER|CLONE_NEWNS` unprivileged. Some hosts disable unprivileged user
@@ -290,7 +291,7 @@ No boot source, no drives, no kernel path, no socket path.
   old behavior).
 - **Recursive RO volumes:** use `mount_setattr(2)`/`AT_RECURSIVE` if nested submounts
   within a volume must also be read-only.
-- **Vendored `.so` size:** ~27.5 MB total (`libkrunfw.so.5.6.2` is ~21 MB). Plain git
+- **Vendored `.so` size:** ~27.5 MB total (`libkrunfw.so.6.1.1` is ~21 MB). Plain git
   is fine; Git LFS if repo size becomes a concern.
 
 ---
@@ -299,7 +300,7 @@ No boot source, no drives, no kernel path, no socket path.
 
 - libkrun headers: `libkrun-build/out/include/{libkrun.h,libkrun_init.h}`
 - libkrun libs: `libkrun-build/out/lib64/{libkrun.so.2,libkrun_init.so}`,
-  `libkrun-build/out/lib/x86_64-linux-gnu/libkrunfw.so.5`
+  `libkrun-build/out/lib/x86_64-linux-gnu/libkrunfw.so.6`
 - libkrun examples: `libkrun-build/src/libkrun/examples/chroot_vm.c`,
   `.../tests/test_cases/src/{common.rs,rootfs.rs}`
 - Old sources: `frag-falcon-main/`

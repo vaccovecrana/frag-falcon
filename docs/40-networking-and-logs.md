@@ -17,8 +17,8 @@ Requirements and constraints:
   any stale device first. A stopped or exited VM therefore leaves no `ff*`
   interface behind, even if `flc` was down when the guest exited.
 - The bridge must forward traffic; on a plain bridge the tap only gains carrier
-  when the VM starts, so DHCP may take a moment. libkrun's guest DHCP client is
-  patched to retry (see
+  when the VM starts, so DHCP may take a moment. libkrun's guest DHCP client
+  retries the initial exchange and renews leases at T1/T2 (see
   [CAVEATS §1](https://github.com/vaccovecrana/frag-falcon/blob/main/CAVEATS.md)).
 - `ports`/`networks` are ignored — each VM owns its bridge IP and its own port
   space. Publishing/NAT is the operator's concern.

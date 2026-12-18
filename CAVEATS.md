@@ -10,49 +10,51 @@ do about it.
 
 ---
 
-## 1. libkrun's guest DHCP was single-shot (100 ms) — **locally patched**
+## 1. libkrun's guest DHCP retry and lease renewal (upstream PR #917)
 
 **Problem.** The in-guest init (`init/init-binary/src/dhcp.rs` in libkrun) sent
 **one** `DHCPDISCOVER`, set `SO_RCVTIMEO = 100 ms`, and on timeout returned
 success without an address. With a raw TAP on a bridge, the tap only gains
 carrier when libkrun opens it at VM start, and the bridge needs a moment
 (~1 s for a plain bridge, up to ~4 s with STP) before it forwards — so that one
-packet is reliably lost. Result: no DHCP lease, and any workload that needs the
-network fails. (This client is designed for passt/gvproxy, which answer
-instantly.)
+packet is reliably lost. Once acquired, the lease was never renewed, so a router's
+DHCP server could drop the VM from its active-client list after expiry.
 
-**Patch.** The retry is carried by
-[`libkrun-build`](https://github.com/vaccovecrana/libkrun-build) (patch
-`patches/libkrun-dhcp-retry.patch`), applied automatically during that repo's
-build. It makes the client retransmit `DISCOVER` every `250 ms` for a total
-window of `8000 ms`, and makes the `REQUEST`/`ACK` step ignore duplicate
-`OFFER`s (retransmits can leave several queued in the socket buffer) and keep
-retrying until the same deadline.
+**Fix.** Upstream libkrun
+[PR #917](https://github.com/libkrun/libkrun/pull/917) adds retransmission of the
+initial `DISCOVER`/`REQUEST` exchange and RFC 2131 T1/T2 lease renewal/rebind.
+Both are opt-in behind the `dhcp_renew` init builder setting. `fg_vmm` enables
+both with:
+
+```c
+krun_init_builder_dhcp(&init_builder, true);
+krun_init_builder_dhcp_renew(&init_builder, true);
+```
 
 **Apply / rebuild / re-vendor.**
 
 ```bash
-# 1. Build patched libkrun (the build script fetches upstream and applies the patch)
+# 1. Build libkrun (libkrun-build pins the merge commit for PR #917)
 cd ../libkrun-build
-./build-libkrun.sh --skip-fw --no-apt --no-verify
+./build-libkrun.sh --skip-fw --no-apt
 
-# 2. Copy the rebuilt libraries into this repo
-cp out/lib64/libkrun_init.so.0.1.0 \
+# 2. Copy the rebuilt libraries and headers into this repo
+cp out/lib/x86_64-linux-gnu/libkrun_init.so.0.1.0 \
    /path/to/frag-falcon/ff-jni/src/main/resources/io/vacco/ff/libkrun_init.so
-cp out/lib64/libkrun.so.2.0.0 \
+cp out/lib/x86_64-linux-gnu/libkrun.so.2.0.0 \
    /path/to/frag-falcon/ff-jni/src/main/resources/io/vacco/ff/libkrun.so.2
+cp out/include/libkrun_init.h /path/to/frag-falcon/ff-jni/src/vmm/include/libkrun_init.h
+cp out/include/libkrun.h /path/to/frag-falcon/ff-jni/src/vmm/include/libkrun.h
 ```
 
-The patch is applied by `build-libkrun.sh` after every fetch, so no manual
-`patch` step is needed; a rejected hunk aborts the build.
-
-**Consequence.** If no DHCP server answers, the guest now waits up to 8 s before
+**Consequence.** If no DHCP server answers, the guest waits up to 8 s before
 booting the workload. Acceptable for interactive/bridged VMs; revisit if boot
-latency matters.
+latency matters. Once a lease is acquired, the guest renews it at T1 and rebinds
+at T2 for as long as the workload runs.
 
 ---
 
-## 2. `krun_vmm_run` never returns — one process per VM
+## 2. `krun_vmm_run_and_exit` never returns — one process per VM
 
 libkrun calls `libc::_exit(exit_code)` when the guest shuts down
 (`src/libkrun/src/vmm/mod.rs`), so the launcher process terminates on guest exit.
@@ -92,8 +94,8 @@ A binary with file capabilities (e.g. `cap_net_admin+ep` on `fg_vmm`) runs in th
 loader's **secure-execution mode**, where `LD_LIBRARY_PATH`/`LD_PRELOAD` are
 ignored **and `$ORIGIN` in `RPATH`/`RUNPATH` is ignored too**. The launcher:
 
-- links `libkrunfw.so.5` **directly** (a `DT_NEEDED` entry, via
-  `-Wl,--no-as-needed`) so libkrun's `dlopen("libkrunfw.so.5")` finds the
+- links `libkrunfw.so.6` **directly** (a `DT_NEEDED` entry, via
+  `-Wl,--no-as-needed`) so libkrun's `dlopen("libkrunfw.so.6")` finds the
   already-loaded soname, and
 - builds with **both** an absolute `RUNPATH` to the vendored lib dir
   (`$(abspath $(LIBDIR))`) **and** `$ORIGIN`.

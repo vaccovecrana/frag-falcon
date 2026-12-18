@@ -29,7 +29,7 @@ frag-falcon-<version>/
   fg_jni.so           # host primitives (JNI)
   libkrun.so.2
   libkrun_init.so
-  libkrunfw.so.5
+  libkrunfw.so.6
 ```
 
 Run it from that directory: the executable finds `fg_vmm` and the libkrun
