@@ -158,6 +158,11 @@ guest sees them with no guest-side mount. Notes:
   Without a configured range the launcher falls back to a **single-uid map**
   (guest uid 0 only) and logs a warning; images running as non-root uids then
   fail with `chown: Invalid argument`. See `deploy/setup.sh`.
+- Host-volume ownership must match that mapping: guest `0` maps to the service
+  user's UID/GID, and guest `N >= 1` maps to `subuid/subgid start + (N - 1)`.
+  Existing host data owned by unrelated UIDs (for example `root` or a legacy
+  container user) must be remapped before migrating. See
+  [docs/20-deployment.md](docs/20-deployment.md#volume-ownership-and-uid-mapping).
 
 ---
 
@@ -232,7 +237,7 @@ must never be exposed publicly; run it behind a private LAN segment or a VPN.
   `Cmd` only (no entrypoint) → the command is `argv[0]`. The stack service
   overrides are carried through `FgVm` unmerged so the resolver has both the
   image metadata (`image.json`)   and the overrides. Without this, a compose file
-  that sets only `command` (as dockge exports) would drop the image entrypoint
+  that sets only `command` (as some Compose exporters do) would drop the image entrypoint
   and fail to run the workload.
 - **`environment` also follows Docker semantics**, resolved in `FgVmLaunch.env`:
   image `ENV` is inherited and service `environment:` entries override per key.
@@ -495,18 +500,27 @@ is never exposed to guests. Extraction temp dirs are removed in a `finally`, and
 `FgOciStore.sweepTmp()` clears any orphaned ones at startup.
 
 
-## 20. OCI blob cache is split from the VM storage dir
+## 21. Docker-in-VM bridge networking
 
-The OCI layer blob cache (`blobs/`, keyed by registry digest, reused across VM
-builds) is a **read-mostly bulk store** and can sit on slower media, while the
-working set — the extracted rootfs, stack definitions, logs, and the transient
-extraction temp — belongs on fast storage. `flc` therefore takes two required
-paths: `--oci-dir` (the `FgOciStore` cache root, holding `blobs/`) and `--vm-dir`
-(the working set, holding `<vm-dir>/oci-tmp/` for transient expanded layers).
+The bundled libkrun guest kernel does not support iptables `MASQUERADE`/NAT
+rules, so `dockerd` fails to create its default Docker bridge network inside a
+microVM:
 
-Both are required and validated at startup. Only `--vm-dir` needs the
-`nosuid,nodev,noexec` hardening (§14); the blob cache holds nothing executable and
-is never exposed to guests. Extraction temp dirs are removed in a `finally`, and
-`FgOciStore.sweepTmp()` clears any orphaned ones at startup.
+```
+failed to start daemon: Error initializing network controller: error creating default "bridge" network: Failed to Setup IP tables: Unable to enable NAT rule
+```
+
+**Workaround.** Run `dockerd` inside the guest with `vfs` storage and bridge/
+iptables disabled, and run nested containers with host networking:
+
+```bash
+dockerd --storage-driver=vfs --iptables=false --ip6tables=false --bridge=none
+docker run --network host ...
+```
+
+`vfs` is required because the guest rootfs is a virtiofs share. `bridge=none`
+and host networking avoid the missing NAT support; nested containers remain
+isolated from the host by the microVM boundary. See
+[docs/40-networking-and-logs.md](docs/40-networking-and-logs.md#docker-in-vm-networking).
 
 

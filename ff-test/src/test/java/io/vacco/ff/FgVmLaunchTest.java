@@ -65,13 +65,13 @@ public class FgVmLaunchTest {
       assertEquals(List.of("/bin/sh", "-c", "echo hi"), FgVmLaunch.command(vm));
     });
 
-    it("keeps the image entrypoint when a service command overrides Cmd (opt1x)", () -> {
+    it("keeps the image entrypoint when a service command overrides Cmd", () -> {
       var vm = vmWith(null);
-      vm.image.entryPoint = new String[]{"/opt1x-linux-amd64"};
+      vm.image.entryPoint = new String[]{"/bin/app"};
       vm.image.cmd = null;
-      vm.command = List.of("--api-host=0.0.0.0", "--jdbc-url=jdbc:h2:file:/data/opt1x");
+      vm.command = List.of("--api-host=0.0.0.0", "--data-dir=/data/app");
       assertEquals(
-        List.of("/opt1x-linux-amd64", "--api-host=0.0.0.0", "--jdbc-url=jdbc:h2:file:/data/opt1x"),
+        List.of("/bin/app", "--api-host=0.0.0.0", "--data-dir=/data/app"),
         FgVmLaunch.command(vm)
       );
     });

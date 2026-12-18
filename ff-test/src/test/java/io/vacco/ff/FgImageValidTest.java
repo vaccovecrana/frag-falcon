@@ -24,7 +24,7 @@ import static org.junit.Assert.assertTrue;
 public class FgImageValidTest {
 
   private static FgImage valid(File rootDir) {
-    var img = FgImage.of(rootDir.getAbsolutePath(), new String[]{"/opt1x"}, null,
+    var img = FgImage.of(rootDir.getAbsolutePath(), new String[]{"/bin/app"}, null,
       List.of(FgEnvVar.of("PATH", "/bin")), null);
     img.source = "docker.io/library/alpine:latest";
     img.exposedPorts = List.of("7070/tcp");

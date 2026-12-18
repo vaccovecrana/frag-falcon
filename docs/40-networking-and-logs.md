@@ -28,6 +28,25 @@ Requirements and constraints:
 See [CAVEATS §3 and §8](https://github.com/vaccovecrana/frag-falcon/blob/main/CAVEATS.md)
 for the TAP/bridge details.
 
+### Docker-in-VM networking
+
+Running `dockerd` inside an `flc` microVM with default Docker bridge networking
+fails because the bundled guest kernel does not support iptables
+`MASQUERADE`/NAT rules. A `docker:27-dind` workload can still run nested
+containers using host networking and the `vfs` storage driver:
+
+```bash
+dockerd --storage-driver=vfs --iptables=false --ip6tables=false --bridge=none
+docker run --network host ...
+```
+
+Use `--storage-driver=vfs` because the guest rootfs is a virtiofs share rather
+than a local overlay filesystem. Containers use the guest's network namespace
+with host networking; the microVM boundary still isolates nested containers from
+the host. Default Docker bridge networking remains unavailable until the bundled
+guest kernel includes the required netfilter/NAT support. See
+[CAVEATS §21](https://github.com/vaccovecrana/frag-falcon/blob/main/CAVEATS.md).
+
 ## Logs
 
 Each VM's console output is captured by the launcher into a **bounded log ring**:

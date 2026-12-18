@@ -1,9 +1,8 @@
 # PLAN.md — frag-falcon → libkrun 2.0 migration
 
-Migrate the Firecracker-based micro-VM management framework (see `frag-falcon-main`)
-to use **libkrun 2.0** as the VM backplane, so that OCI/Docker container images run
+Migrate the micro-VM management framework to use **libkrun 2.0** as the VM backplane, so that OCI/Docker container images run
 as microVMs with **host directories shared as virtiofs volumes** instead of raw disk
-images. Then restructure the UI to follow the UX/element layout of dockge while
+images. Then restructure the UI to follow a stack-dashboard UX/element layout while
 keeping our own Java (murmux/ronove/shax) backend.
 
 Incremental migration: keep what is still useful, leave behind what libkrun now
@@ -21,7 +20,7 @@ provides, and track progress with the milestones below.
 | M3 — Host volumes              | ✅ Done | Native C launcher in `ff-jni`; host-dir volumes via bind mounts; `ff-krun`/`ff-vmm` retired.                                                                                                                         |
 | M4 — Networking (TAP + bridge) | ✅ Done | Launcher `--tap`/`--mac` + DHCP; host tap lifecycle via `--tap-up`/`--tap-down`; libkrun DHCP retry and lease renewal enabled via `dhcp_renew` (see `CAVEATS.md`).                                                    |
 | M5 — Supervisor + REST API     | ✅ Done | M5a VM lifecycle + M5b stacks/topo/REST/supervisor; launcher-owned bounded log ring implemented (`CAVEATS.md` §12); 16 tests green.                                                                                  |
-| M6 — dockge-structured UI      | ✅ Done | Preact SPA (`ff-ui`) with the vf-* design system: master/detail stack list, stack detail (status/services/logs/provision progress), YAML↔form two-way editor, deploy/save/start/stop/update/delete; served by `flc`. |
+| M6 — stack-dashboard UI      | ✅ Done | Preact SPA (`ff-ui`) with the vf-* design system: master/detail stack list, stack detail (status/services/logs/provision progress), YAML↔form two-way editor, deploy/save/start/stop/update/delete; served by `flc`. |
 | M7 — Packaging, tests, docs    | ✅ Done | Flat `tar.gz`: GraalVM native `ff-app` + `fg_vmm` + libkrun libs; ronove Graal reflect config; README + systemd example. CI deferred.                                                                                |
 
 ### Progress log
@@ -93,7 +92,7 @@ Consequences:
 | D1 | **Process-per-VM with `/proc` re-discovery, no IPC.** The hypervisor forks a child process per VM tagged with metadata in `/proc`; on restart it re-adopts running VMs by scanning `/proc`. Root privileges are guaranteed on the bare-metal host. |
 | D2 | **virtio-net + TAP + bridge** networking. Keep the existing native TAP code and DHCP stack.                                                                                                                                                        |
 | D3 | **Use libkrun's built-in init; drop the Go `ffrt` runtime and `FgCpio`.**                                                                                                                                                                          |
-| D4 | **Keep the Preact UI**; restructure it to dockge's element layout; adopt the `vf-*` design system from `vgmusic-restoration/vgr-funding/vf-ui/res/main.scss` (+ `fonts.scss`).                                                                     |
+| D4 | **Keep the Preact UI**; restructure it to a stack-dashboard element layout; adopt the `vf-*` design system.                                                                     |
 | D5 | **Empty the feature branch** (commit the current deletions), then populate; **vendor the native `.so` files into the repo**.                                                                                                                       |
 
 ---
@@ -139,7 +138,7 @@ ff-oci    ✅ OCI registry client + tar extraction to a host rootfs, with a
 ff-api    🔄 Domain model + VM lifecycle services (M5a done: FgVm/FgVmSvc/FgVmId).
           Stack model, ronove REST + shax, and supervisor land in M5b.
 ff-app    ⬜ Thin packaging module (application/mainClass) — M5b.
-ff-ui     ⬜ Preact SPA, dockge-structured, vf-* styled.
+ff-ui     ⬜ Preact SPA, stack-dashboard structured, vf-* styled.
 ff-test   ✅ Centralized j8spec tests (depends on ff-jni, ff-oci, ff-api).
 ```
 
@@ -244,14 +243,14 @@ No boot source, no drives, no kernel path, no socket path.
 - **Exit:** create/start a VM via REST; kill the hypervisor, restart it, and the VM
   is re-discovered and still stoppable.
 
-### M6 — dockge-structured UI
+### M6 — stack-dashboard UI
 
 - Keep Preact + the generated `rpc.ts`. Restructure to `vf-*`: `vf-detail`
   master/detail (stack list + detail), `vf-pill` status badges, `vf-card` VM cards,
   `vf-panel`, `vf-progress`, `vf-empty` (FgNoData), `vf-lock-overlay` (FgLock),
   `vf-toast` (FgToast), `vf-error`, `vf-stats`.
 - Copy `main.scss`/`fonts.scss` from `vf-ui/res`; add widget classes as needed.
-- **Exit:** VM list + detail/edit + logs resemble dockge's layout on our backend.
+- **Exit:** VM list + detail/edit + logs follow a stack-dashboard layout on our backend.
 
 ### M7 — Packaging, tests, docs
 
@@ -303,5 +302,3 @@ No boot source, no drives, no kernel path, no socket path.
   `libkrun-build/out/lib/x86_64-linux-gnu/libkrunfw.so.6`
 - libkrun examples: `libkrun-build/src/libkrun/examples/chroot_vm.c`,
   `.../tests/test_cases/src/{common.rs,rootfs.rs}`
-- Old sources: `frag-falcon-main/`
-- UI reference: `dockge/frontend/src/`, `vgmusic-restoration/vgr-funding/vf-ui/res/main.scss`
