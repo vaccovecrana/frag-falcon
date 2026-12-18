@@ -50,7 +50,9 @@ GET    /api/v1/host             hypervisor host name (browser tab title)
 - **Resources**: `resources: { vcpus, ramMib }` is a frag-falcon extension. When
   omitted, a service gets 1 vCPU / 512 MiB.
 - **Volumes** are host-directory bind mounts — no disk images. The launcher
-  bind-mounts each host dir into the rootfs dir at its guest path.
+  bind-mounts each host dir into the rootfs dir at its guest path. Host
+  ownership must match the guest UID/GID mapping; see
+  [Volume ownership and UID mapping](20-deployment.md#volume-ownership-and-uid-mapping).
 - **Environment** follows Docker semantics: image `ENV` is inherited and service
   entries override per key (service wins). A bare `KEY` is emitted as `KEY=`
   (empty value); it is **not** a host-environment passthrough.

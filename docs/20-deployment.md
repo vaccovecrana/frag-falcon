@@ -91,6 +91,46 @@ does **not** start or restart the service — that is left to the operator. To
 install a specific release or a local tarball, pass `--version TAG` or
 `--url URL` (including `file:///path/to/frag-falcon.tar.gz`).
 
+## Volume ownership and UID mapping
+
+Host-directory volumes are shared through virtiofs. When a VM has volumes, the
+launcher enters a user namespace and `fg_usermap` maps the service user's
+`/etc/subuid`/`/etc/subgid` range into it. Guest filesystem access is translated
+to host credentials, so host data must be owned by the host UID/GID that
+corresponds to the UID/GID the workload uses inside the guest:
+
+| Guest UID/GID | Host UID/GID |
+|---|---|
+| `0` | service user's UID/GID (see `id <service-user>`) |
+| `N >= 1` | subuid/subgid range start + `(N - 1)` |
+
+For example, with service user `flc` having UID/GID `995:994` (check with
+`id flc`) and `/etc/subuid` / `/etc/subgid` entry `flc:165536:65536`:
+
+- root-running image (guest `0`) → host `995:994` (`chown -R flc:flc DIR`)
+- image running as guest UID/GID `1000` → host `166535:166535`
+- image running as guest UID/GID `1001` → host `166536:166536`
+
+Guest IDs outside the mapped range appear as overflow/nobody in the guest and
+cannot reliably read or write host data. This is common when migrating existing
+state from Docker or Podman, where host directories are often owned by `root` or
+another host user.
+
+To prepare existing data before migrating:
+
+1. Stop the old container/stack and back up the data directory.
+2. Determine the runtime UID/GID used by the image (`USER` in the image or
+   equivalent service configuration).
+3. Inspect current ownership with `stat -c '%u:%g %a %n' PATH` or `ls -ln`.
+4. Inspect the service user's IDs with `id <service-user>` and its ranges with
+   `grep '^<service-user>:' /etc/subuid /etc/subgid`.
+5. Recursively `chown` the data directory to the mapped host UID/GID.
+6. Ensure parent directories are traversable (search/execute permission) by the
+   service user so the launcher can bind-mount the volume path.
+
+See [CAVEATS §6](https://github.com/vaccovecrana/frag-falcon/blob/main/CAVEATS.md)
+for the user-namespace and `fg_usermap` implementation details.
+
 ## Command-line options
 
 ```
