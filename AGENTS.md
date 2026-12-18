@@ -104,8 +104,9 @@ in M3 (the C launcher owns libkrun).
 ## Critical runtime rules (learned the hard way)
 
 1. **Process-per-VM is mandatory.** libkrun calls `libc::_exit()` when the guest
-   exits, so `krun_vmm_run` never returns and terminates its host process. Never
-   host a VM (or call `krun_vmm_run`) in the hypervisor's JVM or a JUnit test JVM.
+   exits, so `krun_vmm_run_and_exit` never returns on success and terminates its
+   host process. Never host a VM (or call `krun_vmm_run_and_exit`) in the
+   hypervisor's JVM or a JUnit test JVM.
    The native launcher `ff-jni/src/vmm/fg_vmm.c` is one process per VM; `FgProc`
    spawns it and `ff-test` waits on it.
 2. **Volumes are host-side bind mounts.** The launcher `unshare`s a mount namespace
@@ -125,7 +126,7 @@ in M3 (the C launcher owns libkrun).
    use `krun_console_builder_add_default_console`. Custom-named inout ports yield no
    workload stdout.
 4. **Keep the launcher's `LD_LIBRARY_PATH`** pointing at the extracted libkrun libs;
-   libkrun `dlopen`s `libkrunfw.so.5` by soname (no env override inside libkrun).
+   libkrun `dlopen`s `libkrunfw.so.6` by soname (no env override inside libkrun).
 5. **OCI extraction must be idempotent**: clear the rootfs dir before extraction and
    delete existing entries before recreating symlinks/hardlinks.
 6. **Close the extraction `OutputStream` before `execve`** — an unclosed stream makes
@@ -133,9 +134,10 @@ in M3 (the C launcher owns libkrun).
 7. **TAP/bridge networking** needs `cap_net_admin`. The tap must be pre-created
    persistent (a tap can only be attached by one process). `fg_vmm` cleans up its
    TAP on exit via a forked watcher (deletes by ifindex), and `--tap-up` is
-   idempotent. libkrun's DHCP is patched to retry — the patch lives in
-   [`libkrun-build`](https://github.com/vaccovecrana/libkrun-build) and is applied
-   automatically by its `build-libkrun.sh`. See `CAVEATS.md` §1 and §3.
+   idempotent. libkrun's DHCP retry and lease renewal are enabled via
+   `krun_init_builder_dhcp_renew` (upstream PR #917), built and vendored from
+   [`libkrun-build`](https://github.com/vaccovecrana/libkrun-build). See
+   `CAVEATS.md` §1 and §3.
 8. **A cap'd launcher is non-dumpable**, so `/proc/<pid>/environ` is root-only;
    discovery matches `/proc/<pid>/comm` (`<vmid>`, passed to the launcher as
    `--vm-id`) — the only discovery mechanism. File caps also force the loader's

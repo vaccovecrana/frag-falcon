@@ -6,20 +6,37 @@
 #include <stdint.h>
 #include <stdbool.h>
 #include <string.h>
+#if defined(__APPLE__)
+#include <TargetConditionals.h>
+#endif
+#ifndef _WIN32
+#include <sys/types.h>
+#else
+#define ssize_t intptr_t
+#endif
+
+#ifdef __cplusplus
+extern "C" {
+#endif
 
 typedef void* KrunInitConfigError;
 typedef void* KrunInitApplyError;
+typedef void* KrunInitControlError;
 typedef void* KrunInitConfig;
 typedef void* KrunInitBuilder;
-typedef void* KrunInitError; /* KrunInitConfigError | KrunInitApplyError | KrunInitVtableError */
+typedef void* KrunInitController;
+typedef void* KrunInitExecRequest;
+typedef void* KrunInitProcess;
+typedef void* KrunInitError; /* KrunInitConfigError | KrunInitApplyError | KrunInitControlError | KrunInitVtableError */
 typedef void* KrunInitPushStr; /* KrunInitVtablePushStr */
 typedef void* KrunFsOverlay;
 typedef void* KrunPayload;
+typedef void* KrunVsockDevice;
 
 #ifndef KRUN_PRIMITIVES_DEFINED
 #define KRUN_PRIMITIVES_DEFINED
 
-typedef void* KrunObject; /* KrunInitConfigError | KrunInitApplyError | KrunInitConfig | KrunInitBuilder */
+typedef void* KrunObject; /* KrunInitConfigError | KrunInitApplyError | KrunInitControlError | KrunInitConfig | KrunInitBuilder | KrunInitController | KrunInitExecRequest | KrunInitProcess */
 
 typedef uint64_t KrunResult;
 #define KRUN_RESULT_SUCCESS 0
@@ -30,104 +47,208 @@ typedef struct {
     size_t len;
 } KrunStr;
 
+typedef struct {
+    const uint8_t* data;
+    size_t len;
+} KrunBytes;
+
+/* Writable initialized bytes.
+ * For nonempty buffers, data must be non-null and valid for reads and writes.
+ * Keep the buffer valid and exclusively accessible for the call and for every
+ * active Rust borrow, including any borrow returned or retained by the API.
+ * A zero-length buffer may have a null data pointer. */
+typedef struct {
+    uint8_t* data;
+    size_t len;
+} KrunBytesMut;
+
+/* OS path, passed as OsStr's internal byte representation;
+ * UTF-8 is valid everywhere and is not re-validated.
+ * Windows: WTF-8 (a superset of UTF-8).
+ * macOS: UTF-8, which is what the OS resolves.
+ * Linux and other Unixes: arbitrary bytes except NUL. */
+typedef KrunBytes KrunPath;
+
 #define KRUN_STR(s) ((KrunStr){ .data = (s), .len = (s) ? strlen(s) : 0 })
+#if defined(__GNUC__)
+#define KRUN_BYTES(arr) ({ \
+    _Static_assert( \
+        !__builtin_types_compatible_p(typeof(arr), typeof(&(arr)[0])), \
+        "KRUN_BYTES() requires an array, not a pointer"); \
+    ((KrunBytes){ .data = (const uint8_t*)(arr), .len = sizeof(arr) }); \
+})
+#else
+#define KRUN_BYTES(arr) \
+    ((KrunBytes){ .data = (const uint8_t*)(arr), .len = sizeof(arr) })
+#endif
+
+/* Build a KrunPath from a NUL-terminated C string.
+ * Use a compound literal for a path that is not NUL-terminated or
+ * contains embedded NULs. */
+#define KRUN_PATH(s) ((KrunPath){ .data = (const uint8_t*)(s), .len = (s) ? strlen(s) : 0 })
+
+/* Count virtual method slots in the caller's vtable type, including gaps, excluding drop. */
+#define KRUN_VTABLE_LEN(T) \
+    ((uint16_t)((sizeof(T) - offsetof(T, drop) - sizeof(((T*)0)->drop)) / sizeof(((T*)0)->drop)))
+
+/* Initialize a vtable with its slot count and zeroed reserved fields. */
+#define KRUN_VTABLE(T, ...) \
+    { ._num_slots = KRUN_VTABLE_LEN(T), ._reserved1 = 0, ._reserved2 = 0, __VA_ARGS__ }
+
 /**
- * Stack-allocated temporary handle for passing vtable-based objects.
- * Only valid for the duration of the call — the callee borrows, not owns.
+ * Construct a temporary object for borrowed parameters.
+ *
+ * Valid ONLY for calls that do not take ownership. The caller owns the
+ * handle, so the callee must not retain or destroy it.
+ *
+ * Do NOT pass it to a function that consumes or retains its argument.
+ * Consuming an unowned object aborts at runtime. To transfer ownership,
+ * use krun_init_vtable_handle_new() instead.
+ *
+ * Both vtable and user_data must remain valid until the call returns.
  */
 typedef struct {
     uint32_t type_tag;
     uint32_t metadata;
     const void *vtable_ptr;
     const void *user_data;
-    uint16_t vtable_size;
 } KrunVtableHandle;
 
-#define KRUN_VTABLE_HANDLE(tag, vtable, self_data) \
+#define KRUN_TEMP_OBJ(tag, vtable, self_data) \
     ((KrunVtableHandle){ .type_tag = (tag), .metadata = 0, \
-      .vtable_ptr = &(vtable), .user_data = (self_data), \
-      .vtable_size = sizeof(vtable) })
-
-/**
- * Opaque 16-byte handle entry in an object array.
- * Do not access fields directly — pass &entry to typed methods.
- * Do NOT pass individual entries to destroy.
- */
-typedef struct {
-    uint32_t _tag;
-    uint32_t _meta;
-    const void* _ptr;
-} KrunObjectArrayEntry;
-
-/**
- * Contiguous array of borrowed handles.
- * Returned by methods that produce slices of handles.
- * Individual elements must NOT be passed to destroy —
- * call free_object_array() to free the entire array.
- */
-typedef struct {
-    const KrunObjectArrayEntry* items;
-    size_t len;
-} KrunObjectArray;
-
-#define KRUN_OBJECT_ARRAY_GET(arr, i) \
-    (assert((size_t)(i) < (arr).len), (KrunObject)(void*)&(arr).items[(i)])
+      .vtable_ptr = (vtable), .user_data = (self_data) })
 
 #endif /* KRUN_PRIMITIVES_DEFINED */
 
-/* Free an owned string returned by the library */
+/**
+ * Allocate a vtable object for parameters that take ownership.
+ *
+ * This is the owned counterpart of KRUN_TEMP_OBJ. The library
+ * allocates the handle so it can free it with the same allocator, so
+ * never allocate the handle yourself.
+ *
+ * The library calls the vtable drop callback when it releases the
+ * object, so release user_data there. Keep vtable and user_data valid
+ * until then.
+ */
+void* krun_init_vtable_handle_new(uint32_t type_tag, const void* vtable, const void* user_data);
+typedef void* (*krun_init_vtable_handle_new_fn)(uint32_t type_tag, const void* vtable, const void* user_data);
+
+/* Free an owned string this library returned. Passing one back into
+ * a function of this library instead hands it over. NULL is a no-op. */
 void krun_init_str_free(KrunStr s);
 typedef void (*krun_init_str_free_fn)(KrunStr s);
 
-/* Free an object array returned by the library */
-void krun_init_free_object_array(KrunObjectArray a);
-typedef void (*krun_init_free_object_array_fn)(KrunObjectArray a);
+/* Free an owned path this library returned. Passing one back into
+ * a function of this library instead hands it over. NULL is a no-op. */
+void krun_init_path_free(KrunPath p);
+typedef void (*krun_init_path_free_fn)(KrunPath p);
 
+/* ========================================================================
+ * Resource
+ * ======================================================================== */
 
-/* ConfigError ------------------------------------------------------- */
+#define KRUN_INIT_RESOURCE_AS 0
+#define KRUN_INIT_RESOURCE_CORE 1
+#define KRUN_INIT_RESOURCE_CPU 2
+#define KRUN_INIT_RESOURCE_DATA 3
+#define KRUN_INIT_RESOURCE_FSIZE 4
+#define KRUN_INIT_RESOURCE_MEMLOCK 5
+#define KRUN_INIT_RESOURCE_NOFILE 6
+#define KRUN_INIT_RESOURCE_NPROC 7
+#define KRUN_INIT_RESOURCE_RSS 8
+#define KRUN_INIT_RESOURCE_STACK 9
+#define KRUN_INIT_RESOURCE_LOCKS 10
+#define KRUN_INIT_RESOURCE_MSGQUEUE 11
+#define KRUN_INIT_RESOURCE_NICE 12
+#define KRUN_INIT_RESOURCE_RTPRIO 13
+#define KRUN_INIT_RESOURCE_RTTIME 14
+#define KRUN_INIT_RESOURCE_SIGPENDING 15
+#define KRUN_INIT_RESOURCE_KQUEUES 16
+#define KRUN_INIT_RESOURCE_NPTS 17
+#define KRUN_INIT_RESOURCE_SBSIZE 18
+#define KRUN_INIT_RESOURCE_SWAP 19
+#define KRUN_INIT_RESOURCE_UMTXP 20
+#define KRUN_INIT_RESOURCE_VMEM 21
+
+/* ========================================================================
+ * ConfigError
+ * ======================================================================== */
 
 #define KRUN_INIT_ERROR_CONFIG_INVALID_JSON ((uint64_t)33554435 << 32 | 1)
+#define KRUN_INIT_ERROR_CONFIG_INTERNAL ((uint64_t)33554435 << 32 | 2)
 
-/* ApplyError -------------------------------------------------------- */
+/* ========================================================================
+ * ApplyError
+ * ======================================================================== */
 
 #define KRUN_INIT_ERROR_APPLY_SYMBOL_NOT_FOUND ((uint64_t)33554438 << 32 | 1)
 #define KRUN_INIT_ERROR_APPLY_OVERLAY_ERROR ((uint64_t)33554438 << 32 | 2)
+#define KRUN_INIT_ERROR_APPLY_CONTROL_SOCKET_WITHOUT_VSOCK ((uint64_t)33554438 << 32 | 3)
+#define KRUN_INIT_ERROR_APPLY_INTERNAL ((uint64_t)33554438 << 32 | 4)
 
-/* Config ------------------------------------------------------------ */
+/* ========================================================================
+ * ControlError
+ * ======================================================================== */
+
+#define KRUN_INIT_ERROR_CONTROL_IO ((uint64_t)33554439 << 32 | 1)
+#define KRUN_INIT_ERROR_CONTROL_TIMEOUT ((uint64_t)33554439 << 32 | 2)
+#define KRUN_INIT_ERROR_CONTROL_EXECUTABLE_NOT_FOUND ((uint64_t)33554439 << 32 | 3)
+#define KRUN_INIT_ERROR_CONTROL_SPAWN_FAILED ((uint64_t)33554439 << 32 | 4)
+#define KRUN_INIT_ERROR_CONTROL_REJECTED ((uint64_t)33554439 << 32 | 5)
+#define KRUN_INIT_ERROR_CONTROL_DISCONNECTED ((uint64_t)33554439 << 32 | 6)
+#define KRUN_INIT_ERROR_CONTROL_ALREADY_WAITED ((uint64_t)33554439 << 32 | 7)
+#define KRUN_INIT_ERROR_CONTROL_INTERNAL ((uint64_t)33554439 << 32 | 8)
+
+/* ========================================================================
+ * Config
+ * ======================================================================== */
 
 /** Start building a new init configuration. */
-KrunInitBuilder krun_init_config_builder();
-typedef KrunInitBuilder (*krun_init_config_builder_fn)();
+KrunInitBuilder krun_init_config_builder(void);
+typedef KrunInitBuilder (*krun_init_config_builder_fn)(void);
+
+/**
+ * The serialized configuration, for a guest that does not receive it
+ * through `apply`, such as a FreeBSD guest reading it from a config disk.
+ * Its format is private to libkrun and the bundled init.
+ *
+ * The bytes are not NUL-terminated and stay valid until the `Config` is
+ * dropped.
+ */
+KrunBytes krun_init_config_config_bytes(KrunInitConfig handle);
+typedef KrunBytes (*krun_init_config_config_bytes_fn)(KrunInitConfig handle);
+
 /**
  * Apply this init configuration to a VM's filesystem overlay and payload.
  *
  * Adds the init binary and associated configuration file(s) as overlay
- * files, and appends the init kernel command line argument to the payload.
+ * files, enables the exit-code ioctl on the overlay, and appends the init
+ * kernel command line argument to the payload. On Unix, a configured
+ * control socket needs a vsock device; use `apply_with_vsock` in that case.
  *
  * The caller must keep this `Config` (or `KrunInitConfig`) alive for the
  * entire lifetime of the VM; `apply` borrows data pointers that remain
  * referenced until the VM exits.
- *
- * Symbols are loaded from the global namespace (`RTLD_DEFAULT`).
  */
 KrunResult krun_init_config_apply(KrunInitConfig handle, KrunFsOverlay overlay, KrunPayload payload, KrunInitError* err_out);
 typedef KrunResult (*krun_init_config_apply_fn)(KrunInitConfig handle, KrunFsOverlay overlay, KrunPayload payload, KrunInitError* err_out);
+
+#if (defined(__unix__) || defined(__APPLE__))
 /**
- * Like [`apply`](Self::apply), but loads symbols from a specific library
- * handle (e.g. from `dlopen`). Pass null for `RTLD_DEFAULT`.
- *
- * - If `lib_handle` is non-null it must be a valid handle returned by
- *   `dlopen` (or equivalent) that remains open for the duration of
- *   this call.
- * - The caller must keep this `Config` (or `KrunInitConfig`) alive for the
- *   entire lifetime of the VM.
+ * Like [`apply`](Self::apply), and also map the control server's vsock
+ * port to the configured control socket on `vsock`.
  */
-KrunResult krun_init_config_apply_in(KrunInitConfig handle, void* lib_handle, KrunFsOverlay overlay, KrunPayload payload, KrunInitError* err_out);
-typedef KrunResult (*krun_init_config_apply_in_fn)(KrunInitConfig handle, void* lib_handle, KrunFsOverlay overlay, KrunPayload payload, KrunInitError* err_out);
+KrunResult krun_init_config_apply_with_vsock(KrunInitConfig handle, KrunFsOverlay overlay, KrunPayload payload, KrunVsockDevice vsock, KrunInitError* err_out);
+typedef KrunResult (*krun_init_config_apply_with_vsock_fn)(KrunInitConfig handle, KrunFsOverlay overlay, KrunPayload payload, KrunVsockDevice vsock, KrunInitError* err_out);
+#endif
+
 void krun_init_config_destroy(KrunInitConfig handle);
 typedef void (*krun_init_config_destroy_fn)(KrunInitConfig handle);
 
-/* Builder ----------------------------------------------------------- */
+/* ========================================================================
+ * Builder
+ * ======================================================================== */
 
 /**
  * Parse an OCI runtime-spec config.json string into a builder.
@@ -138,93 +259,317 @@ typedef void (*krun_init_config_destroy_fn)(KrunInitConfig handle);
  */
 KrunInitBuilder krun_init_builder_from_oci_json(KrunStr json, KrunInitError* err_out);
 typedef KrunInitBuilder (*krun_init_builder_from_oci_json_fn)(KrunStr json, KrunInitError* err_out);
+
 /** Append a single argument to argv. */
-void krun_init_builder_arg(KrunInitBuilder* handle, KrunStr arg);
-typedef void (*krun_init_builder_arg_fn)(KrunInitBuilder* handle, KrunStr arg);
+void krun_init_builder_arg(KrunInitBuilder handle, KrunStr arg);
+typedef void (*krun_init_builder_arg_fn)(KrunInitBuilder handle, KrunStr arg);
+
 /** Append multiple arguments to argv. */
-void krun_init_builder_args(KrunInitBuilder* handle, const KrunStr* argv, size_t argv_len);
-typedef void (*krun_init_builder_args_fn)(KrunInitBuilder* handle, const KrunStr* argv, size_t argv_len);
+void krun_init_builder_args(KrunInitBuilder handle, const KrunStr* argv, size_t argv_len);
+typedef void (*krun_init_builder_args_fn)(KrunInitBuilder handle, const KrunStr* argv, size_t argv_len);
+
 /** Append a single environment variable (`"KEY=value"`). */
-void krun_init_builder_env_var(KrunInitBuilder* handle, KrunStr var);
-typedef void (*krun_init_builder_env_var_fn)(KrunInitBuilder* handle, KrunStr var);
+void krun_init_builder_env_var(KrunInitBuilder handle, KrunStr var);
+typedef void (*krun_init_builder_env_var_fn)(KrunInitBuilder handle, KrunStr var);
+
 /** Append multiple environment variables. */
-void krun_init_builder_env(KrunInitBuilder* handle, const KrunStr* vars, size_t vars_len);
-typedef void (*krun_init_builder_env_fn)(KrunInitBuilder* handle, const KrunStr* vars, size_t vars_len);
+void krun_init_builder_env_vars(KrunInitBuilder handle, const KrunStr* vars, size_t vars_len);
+typedef void (*krun_init_builder_env_vars_fn)(KrunInitBuilder handle, const KrunStr* vars, size_t vars_len);
+
 /** Set the guest working directory. */
-void krun_init_builder_workdir(KrunInitBuilder* handle, KrunStr dir);
-typedef void (*krun_init_builder_workdir_fn)(KrunInitBuilder* handle, KrunStr dir);
+void krun_init_builder_workdir(KrunInitBuilder handle, KrunBytes dir);
+typedef void (*krun_init_builder_workdir_fn)(KrunInitBuilder handle, KrunBytes dir);
+
+/** Set the guest hostname. Defaults to `localhost`. */
+void krun_init_builder_hostname(KrunInitBuilder handle, KrunStr hostname);
+typedef void (*krun_init_builder_hostname_fn)(KrunInitBuilder handle, KrunStr hostname);
+
 /** Add a mount specification. */
-void krun_init_builder_mount(KrunInitBuilder* handle, KrunStr destination, KrunStr fs_type, KrunStr source);
-typedef void (*krun_init_builder_mount_fn)(KrunInitBuilder* handle, KrunStr destination, KrunStr fs_type, KrunStr source);
-/** Append a single resource limit (`"id=cur:max"`, e.g. `"7=0:0"`). */
-void krun_init_builder_rlimit(KrunInitBuilder* handle, KrunStr limit);
-typedef void (*krun_init_builder_rlimit_fn)(KrunInitBuilder* handle, KrunStr limit);
-/** Append multiple resource limits. */
-void krun_init_builder_rlimits(KrunInitBuilder* handle, const KrunStr* limits, size_t limits_len);
-typedef void (*krun_init_builder_rlimits_fn)(KrunInitBuilder* handle, const KrunStr* limits, size_t limits_len);
+void krun_init_builder_mount(KrunInitBuilder handle, KrunBytes destination, KrunStr fs_type, KrunBytes source);
+typedef void (*krun_init_builder_mount_fn)(KrunInitBuilder handle, KrunBytes destination, KrunStr fs_type, KrunBytes source);
+
+/**
+ * Append a resource limit. Use `u64::MAX` for an unlimited value.
+ * The guest init fails to start when its OS has no such resource.
+ */
+void krun_init_builder_rlimit(KrunInitBuilder handle, uint32_t resource, uint64_t soft, uint64_t hard);
+typedef void (*krun_init_builder_rlimit_fn)(KrunInitBuilder handle, uint32_t resource, uint64_t soft, uint64_t hard);
+
 /** Enable DHCP client in the guest. */
-void krun_init_builder_dhcp(KrunInitBuilder* handle, bool enable);
-typedef void (*krun_init_builder_dhcp_fn)(KrunInitBuilder* handle, bool enable);
+void krun_init_builder_dhcp(KrunInitBuilder handle, bool enable);
+typedef void (*krun_init_builder_dhcp_fn)(KrunInitBuilder handle, bool enable);
+
+/**
+ * Keep the guest's DHCP lease renewed, retrying lost requests, instead of
+ * configuring the interface once. Intended for guests on a physical
+ * network; requires the DHCP client to be enabled.
+ */
+void krun_init_builder_dhcp_renew(KrunInitBuilder handle, bool enable);
+typedef void (*krun_init_builder_dhcp_renew_fn)(KrunInitBuilder handle, bool enable);
+
+/**
+ * Exec the workload as PID 1, replacing the guest init, instead of
+ * running it as a supervised child.
+ */
+void krun_init_builder_workload_as_pid1(KrunInitBuilder handle, bool enable);
+typedef void (*krun_init_builder_workload_as_pid1_fn)(KrunInitBuilder handle, bool enable);
+
+#if (defined(__unix__) || defined(__APPLE__))
+/**
+ * Run a control server in the guest and expose it to the host as the
+ * Unix socket `path`.
+ *
+ * The server lets the host start additional processes in the running
+ * VM ([`Controller::exec_pipes`](crate::Controller::exec_pipes),
+ * [`exec_tty`](crate::Controller::exec_tty)) and deliver signals to
+ * the workload ([`signal_entrypoint`](crate::Controller::signal_entrypoint)).
+ * [`Config::apply_with_vsock`] maps the server's vsock port to `path` on
+ * the vsock device it is given. A detached guest helper runs the server
+ * when the workload runs as PID 1.
+ */
+void krun_init_builder_control_socket(KrunInitBuilder handle, KrunPath path);
+typedef void (*krun_init_builder_control_socket_fn)(KrunInitBuilder handle, KrunPath path);
+
+/** Override the guest vsock port of the control server. */
+void krun_init_builder_control_vsock_port(KrunInitBuilder handle, uint32_t port);
+typedef void (*krun_init_builder_control_vsock_port_fn)(KrunInitBuilder handle, uint32_t port);
+#endif
+
 /** Set the root disk to remount on boot. */
-void krun_init_builder_set_root_disk_remount(KrunInitBuilder* handle, KrunStr device, KrunStr fstype, KrunStr options);
-typedef void (*krun_init_builder_set_root_disk_remount_fn)(KrunInitBuilder* handle, KrunStr device, KrunStr fstype, KrunStr options);
+void krun_init_builder_root_disk_remount(KrunInitBuilder handle, KrunBytes device, KrunStr fstype, KrunStr options);
+typedef void (*krun_init_builder_root_disk_remount_fn)(KrunInitBuilder handle, KrunBytes device, KrunStr fstype, KrunStr options);
+
 /**
  * Consume the builder, serialize the config, and return the
  * finished [`Config`].
  */
-KrunInitConfig krun_init_builder_build(KrunInitBuilder* handle);
-typedef KrunInitConfig (*krun_init_builder_build_fn)(KrunInitBuilder* handle);
+KrunInitConfig krun_init_builder_build(KrunInitBuilder handle /* consumed, also on failure */);
+typedef KrunInitConfig (*krun_init_builder_build_fn)(KrunInitBuilder handle /* consumed, also on failure */);
+
 void krun_init_builder_destroy(KrunInitBuilder handle);
 typedef void (*krun_init_builder_destroy_fn)(KrunInitBuilder handle);
 
-/* KrunInitPushStrVtable --------------------------------------------- */
+#if (defined(__unix__) || defined(__APPLE__))
+/* ========================================================================
+ * Controller
+ * ======================================================================== */
+
+/**
+ * Reach the control server behind `socket_path`, the path given to
+ * [`Builder::control_socket`](crate::Builder::control_socket). Waits up
+ * to `timeout_ms` for the guest to start listening, and every later
+ * operation waits the same way.
+ */
+KrunInitController krun_init_controller_open(KrunPath socket_path, uint32_t timeout_ms, KrunInitError* err_out);
+typedef KrunInitController (*krun_init_controller_open_fn)(KrunPath socket_path, uint32_t timeout_ms, KrunInitError* err_out);
+
+/** Deliver `signal` to the guest's main workload. */
+KrunResult krun_init_controller_signal_entrypoint(KrunInitController handle, int32_t signal, KrunInitError* err_out);
+typedef KrunResult (*krun_init_controller_signal_entrypoint_fn)(KrunInitController handle, int32_t signal, KrunInitError* err_out);
+
+/**
+ * Start `request` with its stdio connected to the given descriptors,
+ * which are duplicated. Pass no `stdin` to give the process an empty one.
+ * C callers pass `-1` for no `stdin` descriptor.
+ */
+KrunInitProcess krun_init_controller_exec_pipes(KrunInitController handle, KrunInitExecRequest request, int stdin_, int stdout_, int stderr_, KrunInitError* err_out);
+typedef KrunInitProcess (*krun_init_controller_exec_pipes_fn)(KrunInitController handle, KrunInitExecRequest request, int stdin_, int stdout_, int stderr_, KrunInitError* err_out);
+
+/**
+ * Start `request` on a pseudo-terminal mirroring `tty`: the guest pty
+ * gets the size of `tty`, which is switched to raw mode and relays the
+ * bytes both ways.
+ */
+KrunInitProcess krun_init_controller_exec_tty(KrunInitController handle, KrunInitExecRequest request, int tty, KrunInitError* err_out);
+typedef KrunInitProcess (*krun_init_controller_exec_tty_fn)(KrunInitController handle, KrunInitExecRequest request, int tty, KrunInitError* err_out);
+
+void krun_init_controller_destroy(KrunInitController handle);
+typedef void (*krun_init_controller_destroy_fn)(KrunInitController handle);
+
+/* ========================================================================
+ * ExecRequest
+ * ======================================================================== */
+
+/**
+ * Start describing a process; `program` is the path of the executable
+ * inside the guest.
+ */
+KrunInitExecRequest krun_init_exec_request_new(KrunBytes program);
+typedef KrunInitExecRequest (*krun_init_exec_request_new_fn)(KrunBytes program);
+
+/**
+ * Append an argument. The first one is `argv[0]`; without any, the
+ * program path is used.
+ */
+void krun_init_exec_request_arg(KrunInitExecRequest handle, KrunStr arg);
+typedef void (*krun_init_exec_request_arg_fn)(KrunInitExecRequest handle, KrunStr arg);
+
+/**
+ * Append an environment variable (`"KEY=value"`). The process gets
+ * exactly the variables given here.
+ */
+void krun_init_exec_request_env_var(KrunInitExecRequest handle, KrunStr var);
+typedef void (*krun_init_exec_request_env_var_fn)(KrunInitExecRequest handle, KrunStr var);
+
+/** Set the working directory. */
+void krun_init_exec_request_workdir(KrunInitExecRequest handle, KrunBytes dir);
+typedef void (*krun_init_exec_request_workdir_fn)(KrunInitExecRequest handle, KrunBytes dir);
+
+void krun_init_exec_request_uid(KrunInitExecRequest handle, uint32_t uid);
+typedef void (*krun_init_exec_request_uid_fn)(KrunInitExecRequest handle, uint32_t uid);
+
+void krun_init_exec_request_gid(KrunInitExecRequest handle, uint32_t gid);
+typedef void (*krun_init_exec_request_gid_fn)(KrunInitExecRequest handle, uint32_t gid);
+
+/** Append a supplementary group. */
+void krun_init_exec_request_additional_gid(KrunInitExecRequest handle, uint32_t gid);
+typedef void (*krun_init_exec_request_additional_gid_fn)(KrunInitExecRequest handle, uint32_t gid);
+
+void krun_init_exec_request_umask(KrunInitExecRequest handle, uint32_t umask);
+typedef void (*krun_init_exec_request_umask_fn)(KrunInitExecRequest handle, uint32_t umask);
+
+/**
+ * Give the process a pseudo-terminal of this size instead of pipes.
+ * [`Controller::exec_tty`] sets this from the terminal it is given.
+ */
+void krun_init_exec_request_window_size(KrunInitExecRequest handle, uint16_t rows, uint16_t cols);
+typedef void (*krun_init_exec_request_window_size_fn)(KrunInitExecRequest handle, uint16_t rows, uint16_t cols);
+
+void krun_init_exec_request_destroy(KrunInitExecRequest handle);
+typedef void (*krun_init_exec_request_destroy_fn)(KrunInitExecRequest handle);
+
+/* ========================================================================
+ * Process
+ * ======================================================================== */
+
+/** Pid of the process inside the guest. */
+int32_t krun_init_process_pid(KrunInitProcess handle);
+typedef int32_t (*krun_init_process_pid_fn)(KrunInitProcess handle);
+
+/**
+ * Relay stdio until the process exits and return its exit code as a
+ * shell reports it (128 plus the signal number when it was killed).
+ *
+ * `signals`, if given, delivers signal numbers as single bytes, for
+ * example from a self-pipe written by the caller's signal handlers:
+ * `SIGWINCH` resizes the guest terminal, everything else is forwarded
+ * to the process. C callers pass `-1` for no `signals` descriptor.
+ */
+KrunResult krun_init_process_wait(KrunInitProcess handle, int signals, int32_t* result, KrunInitError* err_out);
+typedef KrunResult (*krun_init_process_wait_fn)(KrunInitProcess handle, int signals, int32_t* result, KrunInitError* err_out);
+
+void krun_init_process_destroy(KrunInitProcess handle);
+typedef void (*krun_init_process_destroy_fn)(KrunInitProcess handle);
+#endif
+
+/* ========================================================================
+ * KrunInitPushStrVtable
+ * ======================================================================== */
 
 #define KRUN_INIT_PUSH_STR_TYPE_TAG 33554433
 
 typedef struct {
+    uint16_t _num_slots; /* number of virtual method slots (excluding drop), including reserved gaps */
+    uint16_t _reserved1; /* must be zero */
+    uint32_t _reserved2; /* must be zero */
+    /* Releases transferred user_data exactly once; never called for borrowed parameters. */
     void (*drop)(void* self_data);
     bool (*push)(void* self_data, KrunStr s);
 } KrunInitPushStrVtable;
 
-/* PushStr (dispatch) ------------------------------------------------ */
+/* ========================================================================
+ * PushStr (dispatch)
+ * ======================================================================== */
 
 bool krun_init_push_str_push(KrunInitPushStr handle, KrunStr s);
 typedef bool (*krun_init_push_str_push_fn)(KrunInitPushStr handle, KrunStr s);
+
 void krun_init_push_str_destroy(KrunInitPushStr handle);
 typedef void (*krun_init_push_str_destroy_fn)(KrunInitPushStr handle);
 
-/* KrunInitErrorVtable ----------------------------------------------- */
+/* ========================================================================
+ * KrunInitErrorVtable
+ * ======================================================================== */
 
 #define KRUN_INIT_ERROR_TYPE_TAG 33554434
 
 typedef struct {
+    uint16_t _num_slots; /* number of virtual method slots (excluding drop), including reserved gaps */
+    uint16_t _reserved1; /* must be zero */
+    uint32_t _reserved2; /* must be zero */
+    /* Releases transferred user_data exactly once; never called for borrowed parameters. */
     void (*drop)(void* self_data);
     uint32_t (*code)(void* self_data);
-    void (*message)(void* self_data, KrunInitPushStr writer);
+    void (*message)(void* self_data, KrunInitPushStr writer /* mutable borrowed callback; call-scoped */);
     uint64_t (*result)(void* self_data);
 } KrunInitErrorVtable;
 
-/* Error (dispatch) -------------------------------------------------- */
+/* ========================================================================
+ * Error (dispatch)
+ * ======================================================================== */
 
 uint32_t krun_init_error_code(KrunInitError handle);
 typedef uint32_t (*krun_init_error_code_fn)(KrunInitError handle);
-void krun_init_error_message(KrunInitError handle, KrunInitPushStr writer);
-typedef void (*krun_init_error_message_fn)(KrunInitError handle, KrunInitPushStr writer);
+
+void krun_init_error_message(KrunInitError handle, KrunInitPushStr writer /* mutable borrowed callback; call-scoped */);
+typedef void (*krun_init_error_message_fn)(KrunInitError handle, KrunInitPushStr writer /* mutable borrowed callback; call-scoped */);
+
+/**
+ * The result constant of this error: its type tag and code packed into
+ * one value.
+ *
+ * # Safety
+ * `handle` must be a live handle of this error type.
+ */
 uint64_t krun_init_error_result(KrunInitError handle);
 typedef uint64_t (*krun_init_error_result_fn)(KrunInitError handle);
+
 void krun_init_error_destroy(KrunInitError handle);
 typedef void (*krun_init_error_destroy_fn)(KrunInitError handle);
+
 uint32_t krun_init_config_error_code(KrunInitConfigError handle);
 typedef uint32_t (*krun_init_config_error_code_fn)(KrunInitConfigError handle);
-void krun_init_config_error_message(KrunInitConfigError handle, KrunInitPushStr writer);
-typedef void (*krun_init_config_error_message_fn)(KrunInitConfigError handle, KrunInitPushStr writer);
+
+void krun_init_config_error_message(KrunInitConfigError handle, KrunInitPushStr writer /* mutable borrowed callback; call-scoped */);
+typedef void (*krun_init_config_error_message_fn)(KrunInitConfigError handle, KrunInitPushStr writer /* mutable borrowed callback; call-scoped */);
+
 uint32_t krun_init_apply_error_code(KrunInitApplyError handle);
 typedef uint32_t (*krun_init_apply_error_code_fn)(KrunInitApplyError handle);
-void krun_init_apply_error_message(KrunInitApplyError handle, KrunInitPushStr writer);
-typedef void (*krun_init_apply_error_message_fn)(KrunInitApplyError handle, KrunInitPushStr writer);
+
+void krun_init_apply_error_message(KrunInitApplyError handle, KrunInitPushStr writer /* mutable borrowed callback; call-scoped */);
+typedef void (*krun_init_apply_error_message_fn)(KrunInitApplyError handle, KrunInitPushStr writer /* mutable borrowed callback; call-scoped */);
+
+uint32_t krun_init_control_error_code(KrunInitControlError handle);
+typedef uint32_t (*krun_init_control_error_code_fn)(KrunInitControlError handle);
+
+void krun_init_control_error_message(KrunInitControlError handle, KrunInitPushStr writer /* mutable borrowed callback; call-scoped */);
+typedef void (*krun_init_control_error_message_fn)(KrunInitControlError handle, KrunInitPushStr writer /* mutable borrowed callback; call-scoped */);
+
+/* Create an owned fieldless error; returns NULL for payload variants or unknown codes.
+ * Destroy once with error_destroy or transfer ownership to a callback caller. */
+void* krun_init_error_new(KrunResult r);
+typedef void* (*krun_init_error_new_fn)(KrunResult r);
+
+/* Borrow a field by native tuple index. Invalid/opaque indices and undersized buffers abort.
+ * Returned data must not outlive the error handle. */
+void krun_init_error_payload(const void* handle, size_t index, void* out_buf, size_t buf_size);
+typedef void (*krun_init_error_payload_fn)(const void* handle, size_t index, void* out_buf, size_t buf_size);
+
+/* Raw variant name, independent of the static message or native Display. */
 KrunStr krun_init_result_name(KrunResult r);
 typedef KrunStr (*krun_init_result_name_fn)(KrunResult r);
+
+/* The same name as a NUL-terminated string, valid while the library is loaded. */
 const char* krun_init_result_name_cstr(KrunResult r);
 typedef const char* (*krun_init_result_name_cstr_fn)(KrunResult r);
+
+/* Static message or raw variant name when omitted. No payload or error handle is needed.
+ * Returned strings remain valid while the library is loaded. */
+KrunStr krun_init_result_message(KrunResult r);
+typedef KrunStr (*krun_init_result_message_fn)(KrunResult r);
+
+#ifdef __cplusplus
+}
+#endif
 
 #endif /* LIBKRUN_INIT_H */

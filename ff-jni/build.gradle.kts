@@ -16,7 +16,7 @@ val installNative = tasks.register<Sync>("installNative") {
   dependsOn(nativeBuild)
   into(layout.buildDirectory.dir("native"))
   from("out") { include("fg_jni.so", "fg_vmm", "fg_usermap") }
-  from(libDir) { include("libkrun.so.2", "libkrun_init.so", "libkrunfw.so.5") }
+  from(libDir) { include("libkrun.so.2", "libkrun_init.so", "libkrunfw.so.6") }
   filePermissions { unix("0755") }
 }
 
