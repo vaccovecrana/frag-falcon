@@ -97,6 +97,25 @@ public class FgValidTest {
       assertTrue(keys(s).contains("ff.stack.service.restart.invalid"));
     });
 
+    it("accepts an absolute or blank service working_dir", () -> {
+      var absolute = stack("s", svc("alpine:latest"));
+      absolute.services.get("svc0").working_dir = "/workspace";
+      assertTrue(keys(absolute).toString(), FgValid.validate(absolute).isEmpty());
+      var blank = stack("s", svc("alpine:latest"));
+      blank.services.get("svc0").working_dir = "   ";
+      assertTrue(keys(blank).toString(), FgValid.validate(blank).isEmpty());
+    });
+
+    it("rejects a relative service working_dir", () -> {
+      var s = stack("s", svc("alpine:latest"));
+      s.services.get("svc0").working_dir = "workspace";
+      var v = FgValid.validate(s).stream()
+        .filter(x -> x.key.equals("ff.stack.service.workingDir.relative"))
+        .findFirst().orElseThrow();
+      assertEquals("services.svc0.working_dir", v.name);
+      assertEquals("workspace", v.params.get("0"));
+    });
+
     it("rejects bad resources", () -> {
       var s = stack("s", svc("alpine:latest"));
       s.services.get("svc0").resources = new FgResources();

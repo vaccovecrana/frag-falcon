@@ -53,6 +53,13 @@ GET    /api/v1/host             hypervisor host name (browser tab title)
   bind-mounts each host dir into the rootfs dir at its guest path. Host
   ownership must match the guest UID/GID mapping; see
   [Volume ownership and UID mapping](20-deployment.md#volume-ownership-and-uid-mapping).
+- **working_dir**: optional per-service working directory override. It must be
+  an absolute path and takes precedence over the image's `WorkingDir`; omitted
+  or blank values inherit the image `WorkingDir`, and if neither is set the
+  launcher runs in `/`. The
+  resolved directory must already exist in the image rootfs or be provided by a
+  volume mount; otherwise the service fails to start with an error asking you to
+  create that directory.
 - **Environment** follows Docker semantics: image `ENV` is inherited and service
   entries override per key (service wins). A bare `KEY` is emitted as `KEY=`
   (empty value); it is **not** a host-environment passthrough.

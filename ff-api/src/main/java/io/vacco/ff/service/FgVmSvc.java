@@ -8,6 +8,7 @@ import io.vacco.ff.oci.FgImage;
 import io.vacco.ff.oci.FgOciProgress;
 import io.vacco.ff.oci.FgOciStore;
 import io.vacco.ff.schema.FgVm;
+import io.vacco.ff.schema.FgVolume;
 import io.vacco.ff.schema.FgVmState;
 import io.vacco.ff.schema.FgVmStatus;
 import io.vacco.ff.util.FgIo;
@@ -16,6 +17,11 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.io.File;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.locks.ReentrantLock;
 
@@ -115,6 +121,54 @@ public class FgVmSvc {
     return img;
   }
 
+  public static void validateWorkingDir(FgVm vm, File vmRoot) {
+    var workdir = FgVmLaunch.workingDir(vm);
+    if (workdir == null) {
+      return;
+    }
+    if (!workingDirExists(vm, vmRoot, workdir)) {
+      throw new IllegalStateException(
+        "Working directory [" + workdir + "] does not exist in the guest rootfs; "
+          + "create it in the image or mount it as a volume"
+      );
+    }
+  }
+
+  private static boolean workingDirExists(FgVm vm, File vmRoot, String workingDir) {
+    Path guest;
+    try {
+      guest = Paths.get(workingDir).normalize();
+    } catch (Exception e) {
+      return false;
+    }
+    if (!guest.isAbsolute()) {
+      return false;
+    }
+    if (guest.getNameCount() == 0) {
+      return true;
+    }
+    var volumes = new ArrayList<FgVolume>(vm.volumes);
+    volumes.sort(Comparator.comparingInt((FgVolume v) ->
+      v.guestPath == null ? 0 : Paths.get(v.guestPath).normalize().getNameCount()
+    ).reversed());
+    for (var v : volumes) {
+      if (v.guestPath == null || v.hostPath == null) {
+        continue;
+      }
+      var volGuest = Paths.get(v.guestPath).normalize();
+      if (guest.startsWith(volGuest)) {
+        var rel = volGuest.relativize(guest);
+        return Files.isDirectory(Paths.get(v.hostPath).resolve(rel).normalize());
+      }
+      if (volGuest.startsWith(guest)) {
+        return true;
+      }
+    }
+    var root = rootfsOf(vmRoot).toPath().toAbsolutePath().normalize();
+    var target = root.resolve(guest.toString().substring(1)).normalize();
+    return target.startsWith(root) && Files.isDirectory(target);
+  }
+
   /**
    * Starts the VM, provisioning first if needed. Idempotent when already running.
    *
@@ -148,6 +202,7 @@ public class FgVmSvc {
         lock.unlock();
       }
     }
+    validateWorkingDir(vm, vmRoot);
     if (vm.network != null && vm.network.tapName != null) {
       FgTap.up(vm.network.tapName, vm.network.brIf);
     }

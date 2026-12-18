@@ -30,6 +30,13 @@ public class FgVm {
   public List<String> command;
 
   /**
+   * Service-level working directory override. {@code null}/blank inherits the
+   * image's {@code WorkingDir}; if neither is set, {@code fg_vmm} defaults to
+   * {@code "/"}.
+   */
+  public String workingDir;
+
+  /**
    * User-supplied environment (stack service environment), applied last.
    */
   public List<io.vacco.ff.oci.FgEnvVar> env = new ArrayList<>();

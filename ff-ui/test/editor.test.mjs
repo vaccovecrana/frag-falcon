@@ -93,6 +93,40 @@ test("keeps the YAML editor and the form fields in sync (both directions)", asyn
   assert.match(imageVal, /nginx:latest/)
 })
 
+test("maps working_dir between the form and YAML", async () => {
+  if (!page) return
+  await goto(page, "/stack/new")
+  await page.evaluate(() => {
+    const el = document.querySelector('.ff-panel input[placeholder="/workspace"]')
+    const set = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value").set
+    set.call(el, "/workspace")
+    el.dispatchEvent(new Event("input", {bubbles: true}))
+  })
+  await new Promise((r) => setTimeout(r, 300))
+  const yaml1 = await page.$eval(".ff-yaml", (el) => el.value)
+  assert.match(yaml1, /working_dir: \/workspace/)
+
+  await page.evaluate(() => {
+    const ta = document.querySelector(".ff-yaml")
+    const set = Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, "value").set
+    set.call(ta, "id: wd\nservices:\n  app:\n    image: docker.io/library/alpine:latest\n    working_dir: /data\n")
+    ta.dispatchEvent(new Event("input", {bubbles: true}))
+  })
+  await new Promise((r) => setTimeout(r, 300))
+  const value = await page.$eval('.ff-panel input[placeholder="/workspace"]', (el) => el.value)
+  assert.equal(value, "/data")
+
+  await page.evaluate(() => {
+    const el = document.querySelector('.ff-panel input[placeholder="/workspace"]')
+    const set = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value").set
+    set.call(el, "")
+    el.dispatchEvent(new Event("input", {bubbles: true}))
+  })
+  await new Promise((r) => setTimeout(r, 300))
+  const yaml2 = await page.$eval(".ff-yaml", (el) => el.value)
+  assert.doesNotMatch(yaml2, /working_dir/)
+})
+
 test("reports no console errors on the editor", async () => {
   if (!page) return
   page.errors.length = 0 // clear errors from the intentional 400 in the previous test

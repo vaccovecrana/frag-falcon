@@ -13,6 +13,7 @@ public class FgService {
 
   public String image;
   public String restart;
+  public String working_dir;
   public List<String> volumes;
   public List<String> environment;
   public List<String> entrypoint;

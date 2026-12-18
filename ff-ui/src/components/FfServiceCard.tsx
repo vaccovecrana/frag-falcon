@@ -45,6 +45,19 @@ const FfServiceCard = (
       </div>
 
       <div class="ff-field">
+        <label class="ff-form-label">Working directory</label>
+        <input
+          class="ff-input"
+          placeholder="/workspace"
+          value={service.working_dir || ""}
+          onInput={(e: any) => onChange({working_dir: e.target.value || undefined})}
+        />
+        <div class="ff-form-text ff-muted">
+          Must exist in the image or volume mount; blank inherits the image working directory.
+        </div>
+      </div>
+
+      <div class="ff-field">
         <label class="ff-form-label">Restart policy</label>
         <select
           class="ff-input"

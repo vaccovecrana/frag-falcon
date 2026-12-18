@@ -15,13 +15,12 @@ const doJsonIo = <I, O>(url: string, method: string, body: I,
   return fetch(url, options)
     .then(response => Promise
       .resolve(response.json() as O)
-      .catch(cause => Promise.reject({response, cause}))
+      .catch(cause => Promise.reject({ response, cause }))
     )
 }
 
 /* ====================================== */
 /* ============= RPC types ============== */
-
 /* ====================================== */
 
 export interface FgBridgesResult extends RvResult {
@@ -47,6 +46,7 @@ export interface FgResources {
 export interface FgService {
   image?: string;
   restart?: string;
+  working_dir?: string;
   volumes?: string[];
   environment?: string[];
   entrypoint?: string[];
@@ -141,7 +141,7 @@ export const apiV1StackIdDelete = (stackId: string): Promise<FgStackStatusResult
   let path = "/api/v1/stack/{stackId}"
   path = path.replace("{ stackId }".replace(/\s+/g, ""), stackId.toString())
   return doJsonIo(path, "DELETE",
-    undefined
+      undefined
     ,
     new Map(),
     undefined
@@ -151,7 +151,7 @@ export const apiV1StackIdDelete = (stackId: string): Promise<FgStackStatusResult
 export const apiV1BrGet = (): Promise<FgBridgesResult> => {
   let path = "/api/v1/br"
   return doJsonIo(path, "GET",
-    undefined
+      undefined
     ,
     new Map(),
     undefined
@@ -161,7 +161,7 @@ export const apiV1BrGet = (): Promise<FgBridgesResult> => {
 export const apiV1HostGet = (): Promise<FgHostResult> => {
   let path = "/api/v1/host"
   return doJsonIo(path, "GET",
-    undefined
+      undefined
     ,
     new Map(),
     undefined
@@ -171,7 +171,7 @@ export const apiV1HostGet = (): Promise<FgHostResult> => {
 export const apiV1StackGet = (): Promise<FgStackListResult> => {
   let path = "/api/v1/stack"
   return doJsonIo(path, "GET",
-    undefined
+      undefined
     ,
     new Map(),
     undefined
@@ -182,7 +182,7 @@ export const apiV1StackIdGet = (stackId: string): Promise<FgStackResult> => {
   let path = "/api/v1/stack/{stackId}"
   path = path.replace("{ stackId }".replace(/\s+/g, ""), stackId.toString())
   return doJsonIo(path, "GET",
-    undefined
+      undefined
     ,
     new Map(),
     undefined
@@ -193,7 +193,7 @@ export const apiV1StackIdPatch = (stackId: string): Promise<FgStackStatusResult>
   let path = "/api/v1/stack/{stackId}"
   path = path.replace("{ stackId }".replace(/\s+/g, ""), stackId.toString())
   return doJsonIo(path, "PATCH",
-    undefined
+      undefined
     ,
     new Map(),
     undefined
@@ -203,7 +203,7 @@ export const apiV1StackIdPatch = (stackId: string): Promise<FgStackStatusResult>
 export const apiV1StackPost = (arg0: FgStack): Promise<FgStackResult> => {
   let path = "/api/v1/stack"
   return doJsonIo(path, "POST",
-    JSON.stringify(arg0)
+      JSON.stringify(arg0)
     ,
     new Map(),
     "application/json"
@@ -213,7 +213,7 @@ export const apiV1StackPost = (arg0: FgStack): Promise<FgStackResult> => {
 export const apiV1StackLogsPost = (arg0: FgStackRef): Promise<FgStackLogsResult> => {
   let path = "/api/v1/stack/logs"
   return doJsonIo(path, "POST",
-    JSON.stringify(arg0)
+      JSON.stringify(arg0)
     ,
     new Map(),
     "application/json"
@@ -223,7 +223,7 @@ export const apiV1StackLogsPost = (arg0: FgStackRef): Promise<FgStackLogsResult>
 export const apiV1StackStartPost = (arg0: FgStackRef): Promise<FgStackStatusResult> => {
   let path = "/api/v1/stack/start"
   return doJsonIo(path, "POST",
-    JSON.stringify(arg0)
+      JSON.stringify(arg0)
     ,
     new Map(),
     "application/json"
@@ -233,7 +233,7 @@ export const apiV1StackStartPost = (arg0: FgStackRef): Promise<FgStackStatusResu
 export const apiV1StackStopPost = (arg0: FgStackRef): Promise<FgStackStatusResult> => {
   let path = "/api/v1/stack/stop"
   return doJsonIo(path, "POST",
-    JSON.stringify(arg0)
+      JSON.stringify(arg0)
     ,
     new Map(),
     "application/json"

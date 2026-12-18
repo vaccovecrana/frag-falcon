@@ -108,7 +108,18 @@ const FfStackEdit = (props: RoutableProps & { stackId?: string }) => {
   }
 
   const patchEntry = (key: string, patch: Partial<FgService>) => {
-    const es = entries.map(e => e.key === key ? {...e, service: {...e.service, ...patch}} : e)
+    const es = entries.map(e => {
+      if (e.key !== key) {
+        return e
+      }
+      const service: any = {...e.service, ...patch}
+      for (const k of Object.keys(service)) {
+        if (service[k] === undefined) {
+          delete service[k]
+        }
+      }
+      return {...e, service: service as FgService}
+    })
     setEntries(es)
     renderYaml(stackId, bridge, es)
   }

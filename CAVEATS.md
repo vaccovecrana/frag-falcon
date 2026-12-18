@@ -246,13 +246,22 @@ must never be exposed publicly; run it behind a private LAN segment or a VPN.
   `LD_LIBRARY_PATH` would silently ignore the user's override. A bare key
   (no `=`, e.g. `- FOO`) is emitted as `FOO=` (empty value, present) with a
   warning; it is **not** a host-environment passthrough.
+- **`working_dir`** is resolved in `FgVmLaunch.workingDir`: a non-blank service
+  `working_dir` overrides the image `WorkingDir`; otherwise the image value is
+  inherited. When neither is set, `--workdir` is omitted and `fg_vmm` defaults to
+  `/`. Non-blank values must be absolute. Unlike
+  Docker, missing directories are not created automatically: the resolved
+  working directory must exist in the image rootfs or volume mount path, or
+  service start fails with an explicit error. This validation runs in
+  `FgVmSvc.validateWorkingDir` and in `fg_vmm` before boot.
 - **Stack definitions are validated before they are saved or started**
   (`FgValid`, yavi-based rules). The rules enforce: a valid stack id; a non-empty
   service map; per service a non-blank syntactically-valid image reference, a
-  known `restart` policy, well-formed volumes (`HOST:GUEST[:ro]`, absolute guest
-  path, existing host dir, unique guest paths), well-formed environment entries
-  (unique keys), non-blank `entrypoint`/`command`/`depends_on`, and sane
-  `resources` (vCPUs ≥ 1, RAM ≥ 128 MiB); plus cross-service rules (every
+  known `restart` policy, absolute non-blank `working_dir`, well-formed volumes
+  (`HOST:GUEST[:ro]`, absolute guest path, existing host dir, unique guest paths),
+  well-formed environment entries (unique keys), non-blank
+  `entrypoint`/`command`/`depends_on`, and sane `resources` (vCPUs ≥ 1, RAM ≥ 128
+  MiB); plus cross-service rules (every
   `depends_on` target exists; no dependency cycles). Failures are bridged to
   `RvValidation`s (our `ff.stack.*` keys, positional `params`) and returned as a
   **400** with the `RvResult` envelope, so the UI renders them via its i18n
