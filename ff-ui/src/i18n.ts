@@ -18,6 +18,8 @@ const TEMPLATES: Record<string, string> = {
   "ff.stack.service.image.invalid": "'{0}' is not a valid image reference.",
   "ff.stack.service.restart.invalid":
     "'{0}' is not a valid restart policy (use always, unless-stopped, on-failure or no).",
+  "ff.stack.service.workingDir.relative":
+    "Service working directory '{0}' must be absolute.",
   "ff.stack.service.volumes.invalid":
     "'{0}' is not a valid volume (expected HOST:GUEST[:ro]).",
   "ff.stack.service.volumes.guestAbsolute":

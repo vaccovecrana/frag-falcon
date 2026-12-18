@@ -377,6 +377,7 @@ public final class FgStackSvc implements AutoCloseable {
     // FgVmLaunch resolves them against the image config (Docker semantics).
     vm.entrypoint = svc.entrypoint;
     vm.command = svc.command;
+    vm.workingDir = svc.working_dir;
     vm.network = stack.bridge != null && !stack.bridge.isBlank()
       ? FgNetConfig.of(stack.bridge, FgVmId.tapName(vmid), FgVmId.macString(vmid))
       : null;

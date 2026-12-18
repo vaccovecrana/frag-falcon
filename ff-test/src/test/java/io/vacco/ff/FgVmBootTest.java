@@ -58,6 +58,25 @@ public class FgVmBootTest {
       assertFalse("no file should have been written", new File(host, "out.txt").exists());
     });
 
+    it("boots with an explicit working directory", () -> {
+      var args = FgTest.baseArgs("it-workdir");
+      args.set(args.indexOf("--workdir") + 1, "/tmp");
+      args.addAll(List.of("--", "/bin/sh", "-c", "pwd"));
+      var r = FgTest.runVm("it-workdir", args);
+      assertEquals(0, r.exitCode());
+      assertTrue("expected /tmp in console: " + r.console(), r.console().contains("/tmp"));
+    });
+
+    it("fails fast when the working directory is missing", () -> {
+      var args = FgTest.baseArgs("it-missing-workdir");
+      args.set(args.indexOf("--workdir") + 1, "/does-not-exist");
+      args.addAll(List.of("--", "/bin/sh", "-c", "echo should-not-run"));
+      var r = FgTest.runVm("it-missing-workdir", args);
+      assertNotEquals(0, r.exitCode());
+      assertTrue("expected actionable workdir error: " + r.console(),
+        r.console().contains("working directory '/does-not-exist' does not exist in the guest rootfs"));
+    });
+
     it("re-discovers a running VM by FF_VMID", () -> {
       var args = FgTest.baseArgs("it-disc");
       args.addAll(List.of("--", "/bin/sh", "-c", "sleep 3; echo done"));

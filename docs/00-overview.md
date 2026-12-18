@@ -32,8 +32,8 @@ rootfs.
 
 - **Stack**: a compose-style set of services, stored as JSON on disk. The UI
   converts YAML to JSON client-side.
-- **Service**: one microVM. Each service has an image, optional
-  resources (vCPUs/RAM), volumes, environment, and an entrypoint/command.
+- **Service**: one microVM. Each service has an image, optional resources
+  (vCPUs/RAM), volumes, environment, working directory, and entrypoint/command.
 - **Rootfs as a host directory**: an image is extracted into a per-service
   directory and shared into the guest over virtiofs. Volumes are host directories
   bind-mounted into that rootfs — no disk-image tooling.

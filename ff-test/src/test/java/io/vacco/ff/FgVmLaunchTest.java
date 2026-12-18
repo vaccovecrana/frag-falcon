@@ -58,6 +58,44 @@ public class FgVmLaunchTest {
       assertEquals("/srv/app", workdirOf(vmWith("/srv/app")));
     });
 
+    it("uses service working_dir over the image working dir", () -> {
+      var vm = vmWith("/srv/image");
+      vm.workingDir = "/workspace";
+      assertEquals("/workspace", FgVmLaunch.workingDir(vm));
+      assertEquals("/workspace", workdirOf(vm));
+    });
+
+    it("inherits image working dir when service working_dir is blank or null", () -> {
+      var blank = vmWith("/srv/image");
+      blank.workingDir = "   ";
+      assertEquals("/srv/image", FgVmLaunch.workingDir(blank));
+      var nil = vmWith("/srv/image");
+      nil.workingDir = null;
+      assertEquals("/srv/image", FgVmLaunch.workingDir(nil));
+    });
+
+    it("uses service working_dir when image has none", () -> {
+      var vm = vmWith(null);
+      vm.workingDir = "/workspace";
+      assertEquals("/workspace", workdirOf(vm));
+    });
+
+    it("emits --workdir exactly once with the resolved value", () -> {
+      var vm = vmWith("/srv/image");
+      vm.workingDir = "/workspace";
+      var args = FgVmLaunch.args(vm, new File("/tmp/none"));
+      int count = 0;
+      String value = null;
+      for (int i = 0; i < args.size(); i++) {
+        if ("--workdir".equals(args.get(i))) {
+          count++;
+          value = args.get(i + 1);
+        }
+      }
+      assertEquals(1, count);
+      assertEquals("/workspace", value);
+    });
+
     it("emits the full command from entrypoint + cmd", () -> {
       var vm = vmWith(null);
       vm.image.entryPoint = new String[]{"/bin/sh", "-c"};

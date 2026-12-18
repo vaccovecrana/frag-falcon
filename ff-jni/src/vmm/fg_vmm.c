@@ -270,6 +270,25 @@ static void setup_volume_mounts(void) {
     close((int) root_fd);
 }
 
+static void check_workdir(void) {
+    long root_fd = fg_root_open(rootfs_dir);
+    if (root_fd < 0) {
+        fprintf(stderr, "[fg-vmm] open rootfs %s: %s\n", rootfs_dir, strerror((int) -root_fd));
+        exit(125);
+    }
+    char rel[4096];
+    snprintf(rel, sizeof(rel), "%s", workdir[0] == '/' ? workdir + 1 : workdir);
+    int fd = fg_open_in_root((int) root_fd, rel[0] ? rel : ".", O_PATH | O_DIRECTORY, 0);
+    close((int) root_fd);
+    if (fd < 0) {
+        fprintf(stderr,
+                "[fg-vmm] working directory '%s' does not exist in the guest rootfs; "
+                "create it in the image or mount it as a volume\n", workdir);
+        exit(125);
+    }
+    close(fd);
+}
+
 /* ----- bounded console log ring -------------------------------------- */
 /* Keeps the last N console lines in memory and periodically rewrites
  * vm.log atomically, so the file never grows without bound. */
@@ -690,6 +709,7 @@ int main(int argc, char **argv) {
                  "krun_init_log");
 
     setup_volume_mounts();
+    check_workdir();
 
     struct rlimit rlim;
     if (getrlimit(RLIMIT_NOFILE, &rlim) == 0) {

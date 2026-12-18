@@ -135,6 +135,9 @@ public class FgValid {
     if (svc.restart != null && !svc.restart.isBlank() && !RESTART.contains(svc.restart)) {
       out.add(rv("ff.stack.service.restart.invalid", path + ".restart", svc.restart));
     }
+    if (svc.working_dir != null && !svc.working_dir.isBlank() && !svc.working_dir.startsWith("/")) {
+      out.add(rv("ff.stack.service.workingDir.relative", path + ".working_dir", svc.working_dir));
+    }
     if (svc.volumes != null) {
       var guestPaths = new HashSet<String>();
       for (int i = 0; i < svc.volumes.size(); i++) {
