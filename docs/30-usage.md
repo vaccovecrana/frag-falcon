@@ -31,6 +31,11 @@ The distribution lands in `ff-app/build/distributions/frag-falcon-<version>.tar.
 disks — the blob cache is read-mostly bulk storage and may sit on slower media.
 The transient extraction temp lives under `<vm-dir>/oci-tmp`.
 
+Each `flc` instance owns its `--oci-dir`; sharing one OCI cache directory between
+multiple `flc` instances is unsupported and has undefined behavior. Cached layer
+blobs are verified against the manifest size and digest before use, and corrupted
+or truncated entries are discarded and redownloaded automatically.
+
 ## REST API
 
 ```

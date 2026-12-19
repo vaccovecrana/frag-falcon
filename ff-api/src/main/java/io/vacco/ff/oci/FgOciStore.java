@@ -3,6 +3,10 @@ package io.vacco.ff.oci;
 import io.vacco.ff.util.FgIo;
 
 import java.io.File;
+import java.util.Locale;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.locks.ReentrantLock;
+import java.util.function.Supplier;
 
 /**
  * Persistent, content-addressable cache for OCI layer blobs.
@@ -21,6 +25,7 @@ public class FgOciStore {
 
   private final File cacheRoot;
   private final File workRoot;
+  private final ConcurrentHashMap<String, ReentrantLock> blobLocks = new ConcurrentHashMap<>();
 
   public FgOciStore(File cacheRoot, File workRoot) {
     this.cacheRoot = cacheRoot;
@@ -43,8 +48,46 @@ public class FgOciStore {
     return d;
   }
 
+  public static String validateDigest(String digest) {
+    if (digest == null) {
+      throw new IllegalArgumentException("Missing OCI digest");
+    }
+    int sep = digest.indexOf(':');
+    if (sep <= 0 || sep == digest.length() - 1) {
+      throw new IllegalArgumentException("Malformed OCI digest: [" + digest + "]");
+    }
+    var algorithm = digest.substring(0, sep);
+    if (!algorithm.equals("sha256") && !algorithm.equals("sha512")) {
+      throw new IllegalArgumentException("Unsupported OCI digest algorithm: [" + algorithm + "]");
+    }
+    var hex = digest.substring(sep + 1);
+    int expectedLength = algorithm.equals("sha256") ? 64 : 128;
+    if (hex.length() != expectedLength) {
+      throw new IllegalArgumentException("Malformed OCI digest length: [" + digest + "]");
+    }
+    for (int i = 0; i < hex.length(); i++) {
+      char c = hex.charAt(i);
+      boolean valid = (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F');
+      if (!valid) {
+        throw new IllegalArgumentException("Malformed OCI digest: [" + digest + "]");
+      }
+    }
+    return algorithm + ":" + hex.toLowerCase(Locale.ROOT);
+  }
+
   public File blobFile(String digest) {
-    return new File(blobsDir(), digest);
+    return new File(blobsDir(), validateDigest(digest));
+  }
+
+  public <T> T withBlobLock(String digest, Supplier<T> action) {
+    var canonical = validateDigest(digest);
+    var lock = blobLocks.computeIfAbsent(canonical, _ -> new ReentrantLock());
+    lock.lock();
+    try {
+      return action.get();
+    } finally {
+      lock.unlock();
+    }
   }
 
   private File tmpBase() {
