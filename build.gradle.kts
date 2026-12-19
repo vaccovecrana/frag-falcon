@@ -7,6 +7,7 @@ subprojects {
   version = "1.0.0"
 
   configure<io.vacco.oss.gitflow.GsPluginProfileExtension> {
+    orgConfigUrl("https://raw.githubusercontent.com/vaccovecrana/org-config/refs/heads/main/vacco-oss-java-25.json")
     addClasspathHell()
   }
 

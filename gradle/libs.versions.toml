@@ -2,7 +2,7 @@
 ronove = "4.0.1"
 graalPl = "1.1.13"
 nodePl = "7.0.1"
-gitflowPl = "1.9.0"
+gitflowPl = "1.11.0"
 
 [libraries]
 gson = { module = "com.google.code.gson:gson", version = "2.14.0" }
