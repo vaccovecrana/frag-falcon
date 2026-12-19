@@ -9,6 +9,14 @@ VPN.
 - **Rootless.** The hypervisor runs unprivileged. The only privileged pieces are
   a file capability (`cap_net_admin`) on the launcher and membership in the `kvm`
   group — both delegated to the OS once (see [Deployment](20-deployment.md)).
+  Every unprivileged VM launcher enters a private user + mount namespace, with
+  `fg_usermap` mapping the service user's subuid/subgid range; persistent TAPs are
+  created owned by the service user so they can be attached from inside that
+  namespace.
+- **Safe cleanup of guest-writable trees.** Guest `chown` can create rootfs
+  entries owned by mapped subuids. Image-update and stack-delete cleanup uses
+  `fg_vmm --rm-tree`, which enters the same namespace mapping and removes entries
+  with fd-based `openat`/`unlinkat` operations without following symlinks.
 - **Kernel-confined image extraction.** OCI layers are extracted with
   `openat2(RESOLVE_IN_ROOT)`-style operations, so a malicious layer cannot escape
   the target directory via symlinks or `..` traversal.

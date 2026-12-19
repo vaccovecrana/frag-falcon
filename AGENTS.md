@@ -105,19 +105,25 @@ in M3 (the C launcher owns libkrun).
    hypervisor's JVM or a JUnit test JVM.
    The native launcher `ff-jni/src/vmm/fg_vmm.c` is one process per VM; `FgProc`
    spawns it and `ff-test` waits on it.
-2. **Volumes are host-side bind mounts.** The launcher `unshare`s a mount namespace
-   (`CLONE_NEWUSER|CLONE_NEWNS` unprivileged; `CLONE_NEWNS` if ever root) and
-   bind-mounts each host dir into the rootfs dir at its guest path; libkrun's
-   virtiofs follows submounts, so the guest needs no mount step. libkrun's built-in
-   init only applies `tmpfs` mounts — do not expect it to mount virtiofs devices.
-   The namespace is entered **before any thread is spawned** (`setup_namespaces()`
-   runs before the log-ring thread): `unshare(CLONE_NEWUSER)` fails in a
-   multithreaded process, which used to break `--volume` + `--log-file`.
-   Verified: userns + KVM + a pre-created persistent TAP all coexist. The launcher
-   then maps the service user's `/etc/subuid`/`/etc/subgid` range via the
+2. **Every unprivileged VM uses user + mount namespaces.** The launcher `unshare`s
+   a mount namespace (`CLONE_NEWNS` as root) and, when unprivileged, a user
+   namespace (`CLONE_NEWUSER|CLONE_NEWNS`) for **every** VM, not just volume-bearing
+   ones; this is what lets guest-root runtime `chown` work on volume-less images.
+   Host-directory volumes are bind-mounted into the rootfs dir at their guest path;
+   libkrun's virtiofs follows submounts, so the guest needs no mount step. libkrun's
+   built-in init only applies `tmpfs` mounts — do not expect it to mount virtiofs
+   devices. The namespace is entered **before any thread is spawned**
+   (`setup_namespaces()` runs before the log-ring thread): `unshare(CLONE_NEWUSER)`
+   fails in a multithreaded process, which used to break `--volume` + `--log-file`.
+   The launcher maps the service user's `/etc/subuid`/`/etc/subgid` range via the
    `fg_usermap` helper (`cap_setuid,cap_setgid`, root-owned `0750`) so guest images
    can run as arbitrary uids; without a configured range it falls back to a
-   single-uid map and logs a warning. See `CAVEATS.md` §6.
+   single-uid map and logs a warning. Persistent TAPs are created with the service
+   user as owner (`TUNSETOWNER`) so the launcher can attach them from inside the
+   user namespace; the TAP cleanup watcher is forked before `setup_namespaces()`.
+   Guest-writable trees are removed via `fg_vmm --rm-tree <path>`, which enters the
+   same namespace mapping and deletes with fd-based no-follow operations. See
+   `CAVEATS.md` §6.
 3. **Console ports must be named** `krun-stdin` / `krun-stdout` / `krun-stderr` —
    use `krun_console_builder_add_default_console`. Custom-named inout ports yield no
    workload stdout.

@@ -135,16 +135,23 @@ a normal user. The launcher sets its process name to the VM id
 
 ---
 
-## 6. Volume mounts require a mount namespace
+## 6. Every unprivileged VM uses user + mount namespaces
 
-Host-directory volumes are bind-mounted into the rootfs dir inside a private
-mount namespace (`CLONE_NEWNS` as root, `CLONE_NEWUSER|CLONE_NEWNS`
-unprivileged). libkrun's virtiofs passthrough follows host submounts, so the
-guest sees them with no guest-side mount. Notes:
+Every VM enters a private mount namespace (`CLONE_NEWNS` as root,
+`CLONE_NEWUSER|CLONE_NEWNS` unprivileged), whether or not it has host-directory
+volumes. Host-directory volumes are bind-mounted into the rootfs dir inside that
+namespace; libkrun's virtiofs passthrough follows host submounts, so the guest
+sees them with no guest-side mount. The unprivileged user namespace is also what
+gives the virtiofs server the credentials/capabilities needed for guest-root
+runtime `chown` (even on volume-less images such as nginx-based services). Root
+already has `CAP_CHOWN`, so the root path only enters a mount namespace. Notes:
 
-- `unshare(CLONE_NEWUSER)` discards host-namespace capabilities, so if a VM
-  needs **both** a managed TAP and volumes while unprivileged, the tap must be
-  set up before the user namespace is created (not yet exercised).
+- `unshare(CLONE_NEWUSER)` discards host-namespace capabilities. Persistent TAPs
+  are therefore created with the service user as owner via `TUNSETOWNER`
+  (`ff-jni/src/fg/fg_tap.c`), allowing the launcher to attach them from inside
+  its user namespace without host-netns `CAP_NET_ADMIN`. TAPs are recreated by
+  `--tap-up` before each VM start. The TAP cleanup watcher is forked before
+  `setup_namespaces()` so it keeps host-netns `CAP_NET_ADMIN`.
 - Read-only volumes are remounted RO at the top level; nested submounts inside a
   volume stay writable (would need `mount_setattr(2)`/`AT_RECURSIVE`).
 - libkrun's virtiofs switches its effective uid/gid to the guest's per request,
@@ -163,6 +170,13 @@ guest sees them with no guest-side mount. Notes:
   Existing host data owned by unrelated UIDs (for example `root` or a legacy
   container user) must be remapped before migrating. See
   [docs/20-deployment.md](docs/20-deployment.md#volume-ownership-and-uid-mapping).
+- Guest `chown` can create rootfs entries owned by mapped subuids, which the host
+  service user cannot delete directly. Rootfs/stack cleanup therefore runs
+  through `fg_vmm --rm-tree <path>`: it enters the same user/mount namespace and
+  mapping, then recursively removes entries with fd-based `openat`/`unlinkat`
+  operations without following symlinks. `FgDockerIo` extraction,
+  `FgStackSvc.update()` and `FgStackSvc.delete()` use this helper and propagate
+  failures. Ordinary temp/blob cleanup still uses `FgIo.delete`.
 
 ---
 
@@ -348,14 +362,15 @@ replaces the previous behavior where a missing capability caused the supervisor
 to retry a doomed start in a loop. A failed start now also clears the service's
 monitor, so `restart:` governs post-success exits only.
 
-**Volumes + namespaces + KVM.** The launcher isolates per-VM volume bind mounts
-by entering a user+mount namespace (`unshare(CLONE_NEWUSER|CLONE_NEWNS)`) when
-unprivileged, and immediately maps the service user's subuid/subgid range via
-`fg_usermap` so the guest can run as arbitrary uids (see §6). This works with KVM
-and with pre-created TAP devices (verified), provided the namespace is created
-**before any threads** — the log-ring thread starts after `setup_namespaces()`
-for exactly this reason (previously `--volume` together with `--log-file` failed
-with `EPERM`).
+**Namespaces + KVM.** Every unprivileged VM launcher enters a user+mount
+namespace (`unshare(CLONE_NEWUSER|CLONE_NEWNS)`) and immediately maps the service
+user's subuid/subgid range via `fg_usermap` so the guest can run as arbitrary
+uids (see §6). This works with KVM and with persistent TAP devices (created with
+the service user as TAP owner), provided the namespace is created **before any
+threads** — the log-ring thread starts after `setup_namespaces()` for exactly
+this reason (previously `--volume` together with `--log-file` failed with
+`EPERM`). Root launchers enter only a mount namespace. Cleanup of guest-writable
+trees likewise runs inside the same namespace mapping via `fg_vmm --rm-tree`.
 
 **Development** uses the same unprivileged model: run
 `sudo bash ff-jni/setup-caps.sh` after each launcher rebuild to re-apply

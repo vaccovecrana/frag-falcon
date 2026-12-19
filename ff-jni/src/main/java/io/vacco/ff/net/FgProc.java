@@ -1,6 +1,8 @@
 package io.vacco.ff.net;
 
+import java.io.File;
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -62,6 +64,30 @@ public class FgProc {
 
   public static int terminate(int pid) {
     return FgJni.terminate(pid);
+  }
+
+  public static void rmTree(File path) {
+    var pb = new ProcessBuilder();
+    pb.command().add(launcherPath().toAbsolutePath().toString());
+    pb.command().add("--rm-tree");
+    pb.command().add(path.getAbsoluteFile().toString());
+    pb.environment().put("LD_LIBRARY_PATH", launcherLibDir().toAbsolutePath().toString());
+    pb.redirectErrorStream(true);
+    try {
+      var p = pb.start();
+      var out = new String(p.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+      int code = p.waitFor();
+      if (code != 0) {
+        throw new IllegalStateException(
+          "Unable to remove tree [" + path + "] (rm-tree exited " + code + "):\n" + out
+        );
+      }
+    } catch (IOException e) {
+      throw new IllegalStateException("Unable to run rm-tree for [" + path + "]", e);
+    } catch (InterruptedException e) {
+      Thread.currentThread().interrupt();
+      throw new IllegalStateException("Interrupted while removing tree [" + path + "]", e);
+    }
   }
 
   public static boolean isAlive(int pid) {
