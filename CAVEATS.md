@@ -260,6 +260,21 @@ must never be exposed publicly; run it behind a private LAN segment or a VPN.
   `LD_LIBRARY_PATH` would silently ignore the user's override. A bare key
   (no `=`, e.g. `- FOO`) is emitted as `FOO=` (empty value, present) with a
   warning; it is **not** a host-environment passthrough.
+- **Image references require an explicit registry host** (validated by
+  `FgImageRef` before save/start and before any registry request). Docker Hub
+  short names are **not** normalized: use `docker.io/library/<name>:<tag>` for
+  official images (for example `docker.io/library/alpine:latest`), and include
+  the registry for other images (for example `ghcr.io/org/img:tag`). The host
+  must be host-like (contains `.` or `:`, is `localhost`, or is a bracketed IPv6
+  literal); explicit ports, IPv4, `localhost`, and bracketed IPv6 are supported.
+  Short/unqualified references (`alpine`, `alpine:latest`, `library/alpine`,
+  `excalidraw/excalidraw:latest`, `myregistry/repo`) are rejected, as are
+  schemes, userinfo, query/fragment characters, and digest references
+  (`@sha256:...`, unsupported for now). The entered reference string is
+  preserved verbatim in stack metadata and `image.source`; a missing tag still
+  defaults to `:latest` internally for the pull, and no `library/` namespace is
+  inserted automatically. Host case is preserved in stored references and
+  matched case-insensitively for auth/identity.
 - **`working_dir`** is resolved in `FgVmLaunch.workingDir`: a non-blank service
   `working_dir` overrides the image `WorkingDir`; otherwise the image value is
   inherited. When neither is set, `--workdir` is omitted and `fg_vmm` defaults to
@@ -270,7 +285,8 @@ must never be exposed publicly; run it behind a private LAN segment or a VPN.
   `FgVmSvc.validateWorkingDir` and in `fg_vmm` before boot.
 - **Stack definitions are validated before they are saved or started**
   (`FgValid`, yavi-based rules). The rules enforce: a valid stack id; a non-empty
-  service map; per service a non-blank syntactically-valid image reference, a
+  service map; per service a non-blank valid image reference with an explicit
+  registry host (see above), a
   known `restart` policy, absolute non-blank `working_dir`, well-formed volumes
   (`HOST:GUEST[:ro]`, absolute guest path, existing host dir, unique guest paths),
   well-formed environment entries (unique keys), non-blank

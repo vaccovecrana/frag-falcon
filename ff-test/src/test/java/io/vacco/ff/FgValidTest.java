@@ -53,7 +53,7 @@ public class FgValidTest {
     });
 
     it("rejects an invalid stack id", () -> {
-      assertTrue(keys(stack("bad id!", svc("alpine"))).contains("ff.stack.invalidId"));
+      assertTrue(keys(stack("bad id!", svc("docker.io/library/alpine:latest"))).contains("ff.stack.invalidId"));
     });
 
     it("rejects a missing image", () -> {
@@ -64,12 +64,27 @@ public class FgValidTest {
       assertTrue(keys(stack("s", svc("Not An Image"))).contains("ff.stack.service.image.invalid"));
     });
 
+    it("rejects short and unqualified image references", () -> {
+      for (var ref : List.of("alpine", "alpine:latest", "library/alpine",
+        "excalidraw/excalidraw:latest", "myregistry/repo")) {
+        assertTrue(ref, keys(stack("s", svc(ref))).contains("ff.stack.service.image.invalid"));
+      }
+    });
+
+    it("accepts explicit registry hosts including localhost and IPv6", () -> {
+      for (var ref : List.of("docker.io/library/alpine:latest", "ghcr.io/org/img:tag",
+        "registry.example.com:5000/repo:tag", "localhost/repo", "127.0.0.1:5000/repo",
+        "[::1]:5000/repo")) {
+        assertFalse(ref, keys(stack("s", svc(ref))).contains("ff.stack.service.image.invalid"));
+      }
+    });
+
     it("rejects an empty service list", () -> {
       assertTrue(keys(new FgStack().id("s")).contains("ff.stack.services.empty"));
     });
 
     it("rejects a bad volume spec and a missing host path", () -> {
-      var s = stack("s", svc("alpine:latest"));
+      var s = stack("s", svc("docker.io/library/alpine:latest"));
       s.services.get("svc0").volumes = List.of("no-colon", "/does/not/exist:/data");
       var k = keys(s);
       assertTrue(k.contains("ff.stack.service.volumes.invalid"));
@@ -78,13 +93,13 @@ public class FgValidTest {
 
     it("rejects a non-absolute guest path", () -> {
       var host = FgTest.freshDir("valid-vol2");
-      var s = stack("s", svc("alpine:latest"));
+      var s = stack("s", svc("docker.io/library/alpine:latest"));
       s.services.get("svc0").volumes = List.of(host.getAbsolutePath() + ":data");
       assertTrue(keys(s).contains("ff.stack.service.volumes.guestAbsolute"));
     });
 
     it("rejects an invalid environment entry and duplicates", () -> {
-      var s = stack("s", svc("alpine:latest"));
+      var s = stack("s", svc("docker.io/library/alpine:latest"));
       s.services.get("svc0").environment = List.of("1BAD=x", "FOO=a", "FOO=b");
       var k = keys(s);
       assertTrue(k.contains("ff.stack.service.environment.invalid"));
@@ -92,22 +107,22 @@ public class FgValidTest {
     });
 
     it("rejects an invalid restart policy", () -> {
-      var s = stack("s", svc("alpine:latest"));
+      var s = stack("s", svc("docker.io/library/alpine:latest"));
       s.services.get("svc0").restart = "sometimes";
       assertTrue(keys(s).contains("ff.stack.service.restart.invalid"));
     });
 
     it("accepts an absolute or blank service working_dir", () -> {
-      var absolute = stack("s", svc("alpine:latest"));
+      var absolute = stack("s", svc("docker.io/library/alpine:latest"));
       absolute.services.get("svc0").working_dir = "/workspace";
       assertTrue(keys(absolute).toString(), FgValid.validate(absolute).isEmpty());
-      var blank = stack("s", svc("alpine:latest"));
+      var blank = stack("s", svc("docker.io/library/alpine:latest"));
       blank.services.get("svc0").working_dir = "   ";
       assertTrue(keys(blank).toString(), FgValid.validate(blank).isEmpty());
     });
 
     it("rejects a relative service working_dir", () -> {
-      var s = stack("s", svc("alpine:latest"));
+      var s = stack("s", svc("docker.io/library/alpine:latest"));
       s.services.get("svc0").working_dir = "workspace";
       var v = FgValid.validate(s).stream()
         .filter(x -> x.key.equals("ff.stack.service.workingDir.relative"))
@@ -117,7 +132,7 @@ public class FgValidTest {
     });
 
     it("rejects bad resources", () -> {
-      var s = stack("s", svc("alpine:latest"));
+      var s = stack("s", svc("docker.io/library/alpine:latest"));
       s.services.get("svc0").resources = new FgResources();
       s.services.get("svc0").resources.vcpus = 0;
       s.services.get("svc0").resources.ramMib = 64;
@@ -127,14 +142,14 @@ public class FgValidTest {
     });
 
     it("rejects an unknown depends_on target", () -> {
-      var s = stack("s", svc("alpine:latest"));
+      var s = stack("s", svc("docker.io/library/alpine:latest"));
       s.services.get("svc0").depends_on = List.of("nope");
       assertTrue(keys(s).contains("ff.stack.service.dependsOn.unknown"));
     });
 
     it("rejects a dependency cycle", () -> {
-      var a = svc("alpine:latest");
-      var b = svc("alpine:latest");
+      var a = svc("docker.io/library/alpine:latest");
+      var b = svc("docker.io/library/alpine:latest");
       a.depends_on = List.of("svc1");
       b.depends_on = List.of("svc0");
       var s = stack("s", a, b);
@@ -142,7 +157,7 @@ public class FgValidTest {
     });
 
     it("carries a name and positional params for the UI", () -> {
-      var vs = FgValid.validate(stack("bad id!", svc("alpine")));
+      var vs = FgValid.validate(stack("bad id!", svc("docker.io/library/alpine:latest")));
       var v = vs.stream().filter(x -> x.key.equals("ff.stack.invalidId")).findFirst().orElseThrow();
       assertEquals("id", v.name);
       assertNotNull(v.params);

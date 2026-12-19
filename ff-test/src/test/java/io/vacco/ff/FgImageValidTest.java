@@ -54,6 +54,13 @@ public class FgImageValidTest {
       assertTrue(keys(img).contains("ff.image.source.invalid"));
     });
 
+    it("rejects an unqualified source", () -> {
+      var root = FgTest.freshDir("img-short-src");
+      var img = valid(root);
+      img.source = "alpine:latest";
+      assertTrue(keys(img).contains("ff.image.source.invalid"));
+    });
+
     it("rejects a rootDir that does not exist", () -> {
       var img = valid(new File("/tmp/does-not-exist-img"));
       assertTrue(keys(img).contains("ff.image.rootDir.missing"));

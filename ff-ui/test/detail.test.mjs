@@ -11,7 +11,7 @@ before(async () => {
     await seedStack({
       id: ID,
       services: {
-        app: {image: "alpine:latest", restart: "no", command: ["/bin/sh", "-c", "echo detail-ok; sleep 60"]},
+        app: {image: "docker.io/library/alpine:latest", restart: "no", command: ["/bin/sh", "-c", "echo detail-ok; sleep 60"]},
       },
     })
   }

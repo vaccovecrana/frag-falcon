@@ -45,7 +45,7 @@ public class FgVmLifecycleTest {
       var vm = new FgVm();
       vm.tag.id = id;
       vm.image = new FgImage();
-      vm.image.source = "alpine:latest";
+      vm.image.source = "docker.io/library/alpine:latest";
       vm.command = List.of("/bin/sh", "-c", "echo m5a-ok; sleep 5");
       vm.network = null;
 

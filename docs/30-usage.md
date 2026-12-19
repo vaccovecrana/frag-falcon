@@ -52,6 +52,17 @@ GET    /api/v1/host             hypervisor host name (browser tab title)
 
 ## Service semantics
 
+- **Image**: every image reference must include an explicit registry host. Docker
+  Hub short names are not expanded automatically, so official images must be
+  written fully qualified as `docker.io/library/<name>:<tag>` (for example
+  `docker.io/library/alpine:latest`). Other registries use their host directly,
+  including ports, IPv4, `localhost`, and bracketed IPv6 literals (for example
+  `ghcr.io/org/img:tag`, `localhost:5000/repo:tag`, or `[::1]:5000/repo`).
+  Unqualified references such as `alpine`, `alpine:latest`,
+  `library/alpine`, or `excalidraw/excalidraw:latest` are rejected during
+  validation. Schemes, userinfo, query/fragment characters, and digest
+  references (`@sha256:...`) are also rejected; a missing tag defaults to
+  `:latest` internally while the entered string is stored unchanged.
 - **Resources**: `resources: { vcpus, ramMib }` is a frag-falcon extension. When
   omitted, a service gets 1 vCPU / 512 MiB.
 - **Volumes** are host-directory bind mounts — no disk images. The launcher

@@ -15,7 +15,8 @@ const TEMPLATES: Record<string, string> = {
   "ff.stack.services.cyclic": "Service dependencies form a cycle: {0}",
   "ff.stack.service.missing": "Service '{0}' is not defined correctly.",
   "ff.stack.service.image.required": "Service '{0}' needs an image.",
-  "ff.stack.service.image.invalid": "'{0}' is not a valid image reference.",
+  "ff.stack.service.image.invalid":
+    "'{0}' is not a valid image reference. Include an explicit registry host, for example docker.io/library/alpine:latest.",
   "ff.stack.service.restart.invalid":
     "'{0}' is not a valid restart policy (use always, unless-stopped, on-failure or no).",
   "ff.stack.service.workingDir.relative":
@@ -40,7 +41,8 @@ const TEMPLATES: Record<string, string> = {
     "Depends on unknown service '{0}'.",
   "ff.image.missing": "Image metadata is missing.",
   "ff.image.source.missing": "Image metadata has no source reference.",
-  "ff.image.source.invalid": "'{0}' is not a valid image reference.",
+  "ff.image.source.invalid":
+    "'{0}' is not a valid image reference. Include an explicit registry host, for example docker.io/library/alpine:latest.",
   "ff.image.rootDir.missing": "Image root directory '{0}' is missing.",
   "ff.image.workingDir.relative": "Image working directory '{0}' must be absolute.",
   "ff.image.command.blank": "Image {0} contains a blank entry.",

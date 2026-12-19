@@ -38,7 +38,7 @@ before(async () => {
     bridge: BRIDGE,
     services: {
       app: {
-        image: "alpine:latest",
+        image: "docker.io/library/alpine:latest",
         restart: "no",
         command: ["/bin/sh", "-c", `echo ${MARKER}; sleep 60`],
       },
