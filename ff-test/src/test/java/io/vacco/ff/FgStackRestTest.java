@@ -62,7 +62,7 @@ public class FgStackRestTest {
       try (svc; var _ = new FgApi(svc, G, "127.0.0.1", URI.create(base).getPort())) {
         var stack = new FgStack().id(stackId).bridge(BRIDGE);
         var s = new FgService();
-        s.image = "alpine:latest";
+        s.image = "docker.io/library/alpine:latest";
         s.restart = "no";
         s.command = List.of("/bin/sh", "-c", "echo m5b-ok; sleep 3");
         stack.services.put("svc", s);

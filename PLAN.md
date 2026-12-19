@@ -214,7 +214,7 @@ No boot source, no drives, no kernel path, no socket path.
 
 - `FgDockerIo` extracts OCI images into a host rootfs dir (persistent blob cache).
 - libkrun's init is driven with the image's `Entrypoint`/`Cmd`/`Env`/`WorkingDir`.
-- **Exit (met):** a real image (`alpine`) boots and prints its output.
+- **Exit (met):** a real image (`docker.io/library/alpine:latest`) boots and prints its output.
 
 ### M3 — Host volumes ✅
 

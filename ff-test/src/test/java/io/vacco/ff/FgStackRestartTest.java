@@ -33,7 +33,7 @@ public class FgStackRestartTest {
       try {
         var stack = new FgStack().id(stackId);
         var s = new FgService();
-        s.image = "alpine:latest";
+        s.image = "docker.io/library/alpine:latest";
         s.restart = "always";
         s.command = List.of("/bin/sh", "-c", "echo tick; sleep 1");
         stack.services.put("svc", s);

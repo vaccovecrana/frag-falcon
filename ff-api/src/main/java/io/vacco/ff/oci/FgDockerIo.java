@@ -463,37 +463,30 @@ public class FgDockerIo {
   /**
    * Pulls and extracts an OCI image into {@code rootfsDir}.
    *
-   * @param dockerImageUri image reference, e.g. {@code alpine:latest} or {@code ghcr.io/org/img:tag}
+   * @param dockerImageUri image reference, e.g. {@code docker.io/library/alpine:latest} or {@code ghcr.io/org/img:tag}
    * @param rootfsDir      destination directory for the extracted root filesystem
    * @param store          persistent blob cache
    */
   public static FgImage extract(String dockerImageUri, File rootfsDir, FgOciStore store,
                                 String architecture, String os,
                                 FgOciProgress progress) {
-    if (!dockerImageUri.contains("/")) {
-      dockerImageUri = dockerTld + "/library/" + dockerImageUri;
-    }
-    var uriParts = dockerImageUri.split("/", 2);
-    var registryUrl = "https://" + (uriParts[0].equals(dockerTld) ? "registry-1.docker.io" : uriParts[0]) + "/v2/";
+    var ref = FgImageRef.parse(dockerImageUri);
+    var registryUrl = "https://"
+      + (ref.registryKey.equals(dockerTld) ? "registry-1.docker.io" : ref.registry)
+      + "/v2/";
 
-    var repository = uriParts[1];
-    if (uriParts[0].equals(dockerTld) && !uriParts[1].contains("/")) {
-      repository = "library/" + uriParts[1];
-    }
-
-    var repoParts = repository.split(":");
-    var repoName = repoParts[0];
-    var imageTag = repoParts.length > 1 ? repoParts[1] : "latest";
+    var repoName = ref.repository;
+    var imageTag = ref.tag;
     var manifestUrl = registryUrl + repoName + "/manifests/" + imageTag;
 
     String authToken = null;
-    if (registryUrl.contains(dockerTld)) {
+    if (ref.registryKey.equals(dockerTld)) {
       authToken = requestAuthToken(
         dockerAuthTld,
         format("service=%s", dockerService),
         format("scope=repository:%s:pull", repoName)
       );
-    } else if (registryUrl.contains(githubTld)) {
+    } else if (ref.registryKey.equals(githubTld)) {
       authToken = requestAuthToken(
         githubTld,
         format("scope=repository:%s:pull", repoName)
@@ -520,15 +513,15 @@ public class FgDockerIo {
         var digestUrl = format("%s%s/manifests/%s", registryUrl, repoName, oDigest.get());
         var manifest0 = getJsonResponse(digestUrl, authToken, mimeTypeOciManifestV1);
         return processManifest(manifest0, registryUrl, repoName, authToken, store, rootfsDir, progress)
-          .withSource(dockerImageUri);
+          .withSource(ref.source);
       }
       throw new IllegalStateException(format(
         "Unable to find OCI V1 manifest for %s, %s, %s",
-        dockerImageUri, architecture, os
+        ref.source, architecture, os
       ));
     }
     return processManifest(manifest, registryUrl, repoName, authToken, store, rootfsDir, progress)
-      .withSource(dockerImageUri);
+      .withSource(ref.source);
   }
 
   public static FgImage extract(String dockerImageUri, File rootfsDir, FgOciStore store) {

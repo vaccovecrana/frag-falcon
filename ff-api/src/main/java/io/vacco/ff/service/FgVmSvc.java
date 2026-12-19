@@ -5,6 +5,7 @@ import io.vacco.ff.net.FgProc;
 import io.vacco.ff.net.FgTap;
 import io.vacco.ff.oci.FgDockerIo;
 import io.vacco.ff.oci.FgImage;
+import io.vacco.ff.oci.FgImageRef;
 import io.vacco.ff.oci.FgOciProgress;
 import io.vacco.ff.oci.FgOciStore;
 import io.vacco.ff.schema.FgVm;
@@ -47,15 +48,7 @@ public class FgVmSvc {
   private static final ConcurrentHashMap<String, ReentrantLock> provisioningLocks = new ConcurrentHashMap<>();
 
   private static String imageKey(String imageRef) {
-    var ref = imageRef;
-    if (!ref.contains("/")) {
-      ref = "docker.io/library/" + ref;
-    } else if (!ref.substring(0, ref.indexOf('/')).contains(".")
-      && !ref.substring(0, ref.indexOf('/')).contains(":")) {
-      ref = "docker.io/" + ref;
-    }
-    var last = ref.substring(ref.lastIndexOf('/') + 1);
-    return last.contains(":") ? ref : ref + ":latest";
+    return FgImageRef.parse(imageRef).identity;
   }
 
   private static ReentrantLock lockFor(String imageRef) {

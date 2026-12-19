@@ -32,10 +32,10 @@ public class FgImageExpandTest {
     "docker.io/hashicorp/http-echo:latest",
     "docker.io/louislam/uptime-kuma:latest",
     "quay.io/argoproj/argocd:latest",
-    "docker.io/nats:latest",
-    "docker.io/postgres:latest",
+    "docker.io/library/nats:latest",
+    "docker.io/library/postgres:latest",
     "docker.io/cockroachdb/cockroach",
-    "docker.io/busybox:latest",
+    "docker.io/library/busybox:latest",
     "docker.io/drone/drone-runner-docker:linux-amd64",
     "docker.io/grycap/cowsay:latest",
     "docker.io/dullage/flatnotes:v5.5.5"

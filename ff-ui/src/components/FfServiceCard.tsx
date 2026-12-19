@@ -42,6 +42,9 @@ const FfServiceCard = (
         <datalist id="ff-images">
           {images.map(img => <option value={img}/>)}
         </datalist>
+        <div class="ff-form-text ff-muted">
+          Include an explicit registry host, e.g. docker.io/library/alpine:latest.
+        </div>
       </div>
 
       <div class="ff-field">

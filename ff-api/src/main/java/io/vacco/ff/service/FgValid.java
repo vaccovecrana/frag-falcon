@@ -1,6 +1,7 @@
 package io.vacco.ff.service;
 
 import io.vacco.ff.oci.FgImage;
+import io.vacco.ff.oci.FgImageRef;
 import io.vacco.ff.schema.FgResources;
 import io.vacco.ff.schema.FgService;
 import io.vacco.ff.schema.FgStack;
@@ -23,10 +24,6 @@ import java.util.regex.Pattern;
 public class FgValid {
 
   public static final Pattern STACK_ID = Pattern.compile("[A-Za-z0-9-]+");
-  private static final Pattern IMAGE_REF = Pattern.compile(
-    "^(?:[a-zA-Z0-9.-]+(?::[0-9]+)?/)?[a-z0-9]+(?:[._-][a-z0-9]+)*"
-      + "(?:/[a-z0-9]+(?:[._-][a-z0-9]+)*)*(?::[\\w][\\w.-]{0,127})?(?:@sha256:[a-f0-9]{64})?$"
-  );
   private static final Pattern ENV_KEY = Pattern.compile("[A-Za-z_][A-Za-z0-9_]*");
   private static final Pattern EXPOSED_PORT = Pattern.compile("\\d+/(tcp|udp)");
   private static final List<String> RESTART = List.of("always", "unless-stopped", "on-failure", "no");
@@ -37,6 +34,15 @@ public class FgValid {
       v.withParam(String.valueOf(i), args[i] == null ? "" : String.valueOf(args[i]));
     }
     return v;
+  }
+
+  private static boolean validImageRef(String image) {
+    try {
+      FgImageRef.parse(image);
+      return true;
+    } catch (IllegalArgumentException e) {
+      return false;
+    }
   }
 
   /* ----- image metadata ----------------------------------------------- */
@@ -52,7 +58,7 @@ public class FgValid {
     }
     if (img.source == null || img.source.isBlank()) {
       out.add(rv("ff.image.source.missing", "image.source"));
-    } else if (!IMAGE_REF.matcher(img.source).matches()) {
+    } else if (!validImageRef(img.source)) {
       out.add(rv("ff.image.source.invalid", "image.source", img.source));
     }
     if (img.rootDir == null || img.rootDir.isBlank()) {
@@ -129,7 +135,7 @@ public class FgValid {
     }
     if (svc.image == null || svc.image.isBlank()) {
       out.add(rv("ff.stack.service.image.required", path + ".image", svcName));
-    } else if (!IMAGE_REF.matcher(svc.image).matches()) {
+    } else if (!validImageRef(svc.image)) {
       out.add(rv("ff.stack.service.image.invalid", path + ".image", svc.image));
     }
     if (svc.restart != null && !svc.restart.isBlank() && !RESTART.contains(svc.restart)) {
