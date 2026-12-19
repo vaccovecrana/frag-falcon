@@ -86,6 +86,9 @@ lives under `<vm-dir>/oci-tmp`. Only `--vm-dir` needs the `nosuid,nodev,noexec`
 hardening. Each `flc` instance owns its `--oci-dir`; sharing one cache directory
 between multiple instances is unsupported. Cached layer blobs are verified against
 manifest size and digest, with corrupt entries automatically redownloaded.
+Layer expansion is fail-closed and bounded (defaults: 128 layers, 4 GiB per
+expanded layer, 16 GiB cumulative expanded bytes, 100:1 compression ratio); see
+[CAVEATS §22](CAVEATS.md) for details.
 
 The hypervisor is **not meant to be exposed publicly**: it has no authentication
 and manages privileged networking. Keep it on a private LAN segment or behind a

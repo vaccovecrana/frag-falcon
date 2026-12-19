@@ -17,9 +17,18 @@ VPN.
   entries owned by mapped subuids. Image-update and stack-delete cleanup uses
   `fg_vmm --rm-tree`, which enters the same namespace mapping and removes entries
   with fd-based `openat`/`unlinkat` operations without following symlinks.
-- **Kernel-confined image extraction.** OCI layers are extracted with
-  `openat2(RESOLVE_IN_ROOT)`-style operations, so a malicious layer cannot escape
-  the target directory via symlinks or `..` traversal.
+- **Fail-closed, kernel-confined image extraction.** OCI layers are extracted
+  with `openat2(RESOLVE_IN_ROOT)`-style operations, so a malicious layer cannot
+  escape the target directory via symlinks or `..` traversal. Tar headers are
+  checksum-validated, truncated archives and malformed PAX/extended headers are
+  rejected, declared sizes are bounded and checked for overflow, and
+  whiteout/opaque removal checks allocation/read/unlink failures with a bounded
+  recursion depth.
+- **Bounded layer expansion.** Gzip layer expansion is capped per image by
+  explicit limits (`FgOciLimits`: 128 layers, 4 GiB per expanded layer, 16 GiB
+  cumulative expanded bytes, 100:1 compression ratio by default), with
+  actionable errors and partial-output cleanup. See
+  [CAVEATS §22](https://github.com/vaccovecrana/frag-falcon/blob/main/CAVEATS.md).
 - **Hardened VM storage.** The `--vm-dir` must be mounted `nosuid,nodev,noexec`
   host-wide, so files a guest plants in its rootfs (setuid binaries, device nodes,
   executables) are inert to host-side processes. The hypervisor audits this at
@@ -34,6 +43,7 @@ VPN.
 For depth, see
 [CAVEATS §10 (not a public service)](https://github.com/vaccovecrana/frag-falcon/blob/main/CAVEATS.md),
 [§13 (kernel-confined extraction)](https://github.com/vaccovecrana/frag-falcon/blob/main/CAVEATS.md),
+[§22 (bounded layer expansion)](https://github.com/vaccovecrana/frag-falcon/blob/main/CAVEATS.md),
 and [§15 (ephemeral rootfs)](https://github.com/vaccovecrana/frag-falcon/blob/main/CAVEATS.md).
 
 Next: [Development & API](80-development.md).

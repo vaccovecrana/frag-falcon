@@ -5,6 +5,9 @@
  * Extracts a (uncompressed) tar archive into `root_fd` using only
  * openat2(RESOLVE_IN_ROOT)-confined path operations. Symlink targets are stored
  * verbatim; entry paths (and hardlink sources) can never escape the root.
+ * Extraction is fail-closed: headers/checksums, PAX records and numeric sizes
+ * are validated with bounded reads/allocations, truncated archives are
+ * rejected, and whiteout removal checks errors and bounds recursion depth.
  *
  * Returns 0 on success, or a negative errno on the first unsafe/invalid entry.
  */

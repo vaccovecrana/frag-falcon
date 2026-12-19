@@ -21,7 +21,6 @@ import java.util.Arrays;
 import java.util.HexFormat;
 import java.util.Set;
 import java.util.function.Supplier;
-import java.util.zip.GZIPInputStream;
 
 import static io.vacco.ff.util.FgIo.delete;
 import static io.vacco.ff.util.FgIo.mkDirs;
@@ -70,21 +69,12 @@ public class FgDockerIo {
   }
 
   public static void expand(File in, File out) {
-    try {
-      log.info("Expanding layer [{}]", in.getAbsolutePath());
-      try (var fis = new FileInputStream(in);
-           var zis = new GZIPInputStream(new BufferedInputStream(fis));
-           var fos = new FileOutputStream(out);
-           var bos = new BufferedOutputStream(fos)) {
-        var buffer = new byte[1024];
-        int len;
-        while ((len = zis.read(buffer)) > 0) {
-          bos.write(buffer, 0, len);
-        }
-      }
-    } catch (IOException e) {
-      throw new IllegalStateException(format("Unable to expand [%s -> %s]", in, out), e);
-    }
+    expand(in, out, FgOciLimits.defaults());
+  }
+
+  public static void expand(File in, File out, FgOciLimits limits) {
+    log.info("Expanding layer [{}]", in.getAbsolutePath());
+    new FgOciExpansion(limits).expandLayer(in, out, in.getName());
   }
 
   private static final Set<Integer> REDIRECTS = Set.of(301, 302, 303, 307, 308);
@@ -370,7 +360,7 @@ public class FgDockerIo {
 
   private static FgImage processManifest(JsonObject manifest, String registryUrl, String repoName,
                                          String authToken, FgOciStore store, File rootfsDir,
-                                         FgOciProgress progress) {
+                                         FgOciProgress progress, FgOciLimits limits) {
     var configObj = manifest.getAsJsonObject("config");
     var configDigest = configObj.get("digest").getAsString();
     var configSize = descriptorSize(configObj);
@@ -407,6 +397,8 @@ public class FgDockerIo {
     var layers = manifest.has("layers")
       ? manifest.getAsJsonArray("layers")
       : manifest.getAsJsonArray("fsLayers");
+    var expansion = new FgOciExpansion(limits);
+    expansion.checkLayerCount(layers.size());
 
     var exposedPorts = new ArrayList<String>();
     var exposedJson = configJson.getAsJsonObject("config").get("ExposedPorts");
@@ -448,7 +440,7 @@ public class FgDockerIo {
             progress.onBytes(bytesDone[0], totalBytes);
           });
         var extractedFile = new File(unzippedDir, blobFile.getName());
-        expand(blobFile, extractedFile);
+        expansion.expandLayer(blobFile, extractedFile, format("layer %d [%s]", li + 1, canonicalDigest));
         FgRoot.extractTar(rootfsDir, extractedFile);
         progress.onLayers(li + 1, layers.size());
       }
@@ -470,6 +462,12 @@ public class FgDockerIo {
   public static FgImage extract(String dockerImageUri, File rootfsDir, FgOciStore store,
                                 String architecture, String os,
                                 FgOciProgress progress) {
+    return extract(dockerImageUri, rootfsDir, store, architecture, os, progress, FgOciLimits.defaults());
+  }
+
+  public static FgImage extract(String dockerImageUri, File rootfsDir, FgOciStore store,
+                                String architecture, String os,
+                                FgOciProgress progress, FgOciLimits limits) {
     var ref = FgImageRef.parse(dockerImageUri);
     var registryUrl = "https://"
       + (ref.registryKey.equals(dockerTld) ? "registry-1.docker.io" : ref.registry)
@@ -512,7 +510,7 @@ public class FgDockerIo {
       if (oDigest.isPresent()) {
         var digestUrl = format("%s%s/manifests/%s", registryUrl, repoName, oDigest.get());
         var manifest0 = getJsonResponse(digestUrl, authToken, mimeTypeOciManifestV1);
-        return processManifest(manifest0, registryUrl, repoName, authToken, store, rootfsDir, progress)
+        return processManifest(manifest0, registryUrl, repoName, authToken, store, rootfsDir, progress, limits)
           .withSource(ref.source);
       }
       throw new IllegalStateException(format(
@@ -520,7 +518,7 @@ public class FgDockerIo {
         ref.source, architecture, os
       ));
     }
-    return processManifest(manifest, registryUrl, repoName, authToken, store, rootfsDir, progress)
+    return processManifest(manifest, registryUrl, repoName, authToken, store, rootfsDir, progress, limits)
       .withSource(ref.source);
   }
 

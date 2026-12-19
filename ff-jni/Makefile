@@ -2,7 +2,7 @@ JAVA_HOME ?= $(shell dirname $$(dirname $$(readlink -f $$(which javac))))
 LIBDIR := src/main/resources/io/vacco/ff
 OUT := out
 
-FG_SRC := src/fg/fg_proc.c src/fg/fg_tap.c src/fg/fg_root.c src/fg/fg_extract.c
+FG_SRC := src/fg/fg_proc.c src/fg/fg_tap.c src/fg/fg_root.c src/fg/fg_extract.c src/fg/fg_tar.c src/fg/fg_remove.c
 
 all: $(OUT)/fg_jni.so $(OUT)/fg_vmm $(OUT)/fg_usermap
 

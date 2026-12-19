@@ -308,18 +308,41 @@ the image format. libkrun's virtiofs is already symlink-safe at runtime
 (`readlinkat` returns the target string; `lookup` is `O_NOFOLLOW`), so the
 boundary is **extraction**.
 
-`ff-jni`'s `fg_extract.c` extracts each layer with **`openat2(RESOLVE_IN_ROOT |
+`ff-jni`'s extractor (`fg_extract.c`, with tar parsing in `fg_tar.c` and removal
+in `fg_remove.c`) extracts each layer with **`openat2(RESOLVE_IN_ROOT |
 RESOLVE_NO_MAGICLINKS)`**: every path is resolved as if chrooted into the rootfs,
-so `..` and absolute targets can never leave it. Rules:
+so `..` and absolute targets can never leave it. Extraction is also fail-closed
+on the tar structure itself:
 
+- Tar headers are checksum-verified (unsigned sum with the checksum field as
+  spaces, plus a signed-sum fallback for legacy writers) and numeric fields
+  (octal or positive base-256) are parsed with overflow/bounds checks. Invalid
+  octal digits, negative/overflowing values, oversized PAX metadata and
+  header-declared sizes outside the structural limit fail provisioning.
+- Truncated archives fail instead of being treated as clean EOF: a short
+  header/data/padding block, a missing end-of-archive marker, or a single
+  zero block is rejected (`EIO`/`EINVAL`). A complete archive carries the
+  standard two 512-byte zero end blocks.
+- PAX (`x`) and global (`g`) extended headers are parsed strictly: record
+  lengths, trailing newlines and `key=value` syntax must be valid, and PAX
+  `size` must be a non-negative decimal value within bounds. PAX metadata
+  payloads are capped before allocation, and metadata is read in full rather
+  than silently truncated.
 - Entry paths: relative, no `..`, no leading `/`, and at most 4095 bytes —
-  otherwise provisioning fails (overlong paths return `ENAMETOOLONG`).
+  otherwise provisioning fails (overlong paths return `ENAMETOOLONG`). Path
+  validation runs before whiteout handling.
 - Symlink **targets** are stored verbatim (e.g. Alpine's `etc/mtab -> ../proc/mounts`
   and `/sbin/blkid -> /bin/busybox`), because a target is just data the guest
   resolves inside its own root.
 - Hardlink sources must resolve inside the root; absolute hardlink targets are
   rejected.
-- Device/FIFO entries are skipped (no `mknod`).
+- Device/FIFO entries are skipped (no `mknod`); any declared data bytes for
+  skipped or whiteout entries are still consumed to keep the stream aligned.
+- Whiteout and opaque-directory cleanup removes entries through
+  fd-relative, no-follow operations with dynamically grown entry lists (no
+  fixed 4096-entry cap), checks allocation/read/unlink errors, treats only
+  `ENOENT` as a successful no-op, and bounds recursive removal depth (256).
+  Any other removal/read/open failure fails provisioning.
 - Any violation fails provisioning (no silent skip).
 - Volume mount points created by the launcher use the same confined `mkdir`
   (no traversal through a host symlinked ancestor).
@@ -557,7 +580,8 @@ blob gets one initial attempt plus up to three retries (four total) for network/
 errors, truncated streams, and size or digest mismatches; non-retryable HTTP
 responses (such as 401/404) fail immediately. All registry GETs require a 2xx HTTP
 status, and the downloaded image config bytes are validated against the manifest
-`config.digest` and optional `config.size` before parsing JSON.
+`config.digest` and optional `config.size` before parsing JSON. Expanded layer
+output is separately bounded by the quotas in §22.
 
 
 ## 21. Docker-in-VM bridge networking
@@ -583,4 +607,36 @@ and host networking avoid the missing NAT support; nested containers remain
 isolated from the host by the microVM boundary. See
 [docs/40-networking-and-logs.md](docs/40-networking-and-logs.md#docker-in-vm-networking).
 
+## 22. OCI layer expansion is bounded (decompression and rootfs quotas)
 
+`FgDockerIo` expands downloaded gzip layers into a temporary tar and extracts
+that tar into the rootfs. Both stages are bounded so a hostile or corrupted
+image cannot exhaust memory or disk:
+
+- **Limits authority.** `FgOciLimits` holds explicit caps, enforced per image
+  by `FgOciExpansion`: `maxLayers` (default **128**), `maxLayerBytes`
+  (uncompressed bytes per expanded layer, default **4 GiB**), `maxTotalBytes`
+  (cumulative expanded bytes across all layers, the rootfs quota, default
+  **16 GiB**) and `maxCompressionRatio` (uncompressed/compressed output ratio,
+  default **100:1**).
+- **Where enforced.** `FgDockerIo.processManifest` constructs an
+  `FgOciExpansion` budget and checks the layer count before removing the old
+  rootfs. `FgDockerIo.expand`/`FgOciExpansion.expandLayer` streams gzip output
+  through a 64 KiB buffer, checking each write against the per-layer,
+  cumulative-total and ratio caps. Limit failures are not retried.
+- **Actionable errors.** Failures name the violated limit, the observed and
+  allowed values, and the layer label/digest; they surface through the service
+  provisioning error like other extraction failures. Partial expanded output is
+  deleted on any failure.
+- **Metric defined.** "Rootfs quota" counts cumulative expanded tar bytes
+  (tar headers and padding included), not the final post-whiteout `du` of the
+  rootfs. It is deterministic and enforces an upper bound on bytes written by
+  extraction, including overwritten/whiteouts; it does not account for
+  filesystem metadata or sparse files.
+- **Compatibility/configurability.** Existing `extract`/`expand` overloads use
+  the defaults; callers may pass custom `FgOciLimits` via the additive
+  `FgDockerIo.extract(..., FgOciLimits)` / `FgDockerIo.expand(..., FgOciLimits)`
+  overloads. There are no CLI flags for limits yet. Layer handling still assumes
+  gzip (`GZIPInputStream`); uncompressed or zstd OCI layer media types are not
+  supported here, and the byte/total/layer limits apply unchanged if support is
+  added later (ratio applies only to compressed layers).
