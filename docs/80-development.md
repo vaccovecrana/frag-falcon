@@ -13,15 +13,20 @@ gradle :ff-test:test --rerun-tasks   # force re-run (boot test is not cheap)
 ```
 
 - Tests use **j8spec**. The Alpine boot test requires **`/dev/kvm`** access and
-  **network** (it pulls the image). Volume tests need a mount namespace; the
-  launcher uses an unprivileged user namespace, so no root is required.
+  **network** (it pulls the image). The launcher enters an unprivileged user and
+  mount namespace for every VM (with or without volumes), so no root is required.
+  Non-root `chown` and rootfs-cleanup regression tests additionally require
+  `fg_usermap` capabilities (`sudo bash ff-jni/setup-caps.sh`) and an
+  `/etc/subuid`/`/etc/subgid` range for the test user.
 - Build-only CI (no KVM/caps/network):
   `gradle :ff-test:test -PskipPrivilegedTests` (or `FF_SKIP_PRIVILEGED_TESTS=1`)
   excludes the boot/DHCP/E2E/image-pull tests.
 - `ff-jni`'s native code is built by `make` (invoked from Gradle's `nativeBuild`
   task); it needs `cc` and `JAVA_HOME`.
-- The network test needs `cap_net_admin` on the launcher: run
-  `sudo bash ff-jni/setup-caps.sh` (again after any launcher rebuild).
+- The network test needs `cap_net_admin` on the launcher; TAPs are created with
+  the service user as owner so the launcher can attach them from its user
+  namespace. Run `sudo bash ff-jni/setup-caps.sh` (again after any launcher
+  rebuild).
 
 ## UI tests
 

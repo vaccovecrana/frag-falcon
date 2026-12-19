@@ -29,6 +29,95 @@ public class FgVmBootTest {
       assertTrue("expected 'hi' in console: " + r.console(), r.console().contains("hi"));
     });
 
+    it("enables a user namespace for volume-less VMs", () -> {
+      var probe = "ff-userns-" + System.nanoTime();
+      var guest = "/tmp/" + probe;
+      var host = new File(FgTest.rootfs(), "tmp/" + probe);
+      var args = FgTest.baseArgs("it-userns");
+      args.addAll(List.of("--", "/bin/sh", "-c",
+        "mkdir -p /tmp && touch " + guest
+          + " && chown 0:0 " + guest + " && echo USERNS-OK"));
+      try {
+        var r = FgTest.runVm("it-userns", args);
+        assertEquals("expected guest chown to succeed: " + r.console(), 0, r.exitCode());
+        assertTrue("expected USERNS-OK in console: " + r.console(), r.console().contains("USERNS-OK"));
+      } finally {
+        Files.deleteIfExists(host.toPath());
+      }
+    });
+
+    it("maps non-root guest uids for volume-less VMs", () -> {
+      if (!FgTest.hasUsermapCap() || !FgTest.hasSubIdRange()) {
+        FgTest.log.info("libkrun: skipping non-root uid mapping test "
+          + "(requires fg_usermap caps, run: sudo bash ff-jni/setup-caps.sh, and subuid/subgid range)");
+        return;
+      }
+      var probe = "ff-userns-101-" + System.nanoTime();
+      var guest = "/tmp/" + probe;
+      var host = new File(FgTest.rootfs(), "tmp/" + probe);
+      var args = FgTest.baseArgs("it-userns-101");
+      args.addAll(List.of("--", "/bin/sh", "-c",
+        "mkdir -p /tmp && touch " + guest
+          + " && chown 101:101 " + guest + " && echo CHOWN101-OK"));
+      try {
+        var r = FgTest.runVm("it-userns-101", args);
+        assertEquals("expected guest chown 101 to succeed: " + r.console(), 0, r.exitCode());
+        assertTrue("expected CHOWN101-OK in console: " + r.console(), r.console().contains("CHOWN101-OK"));
+        var uid = ((Number) Files.getAttribute(host.toPath(), "unix:uid")).longValue();
+        assertEquals(FgTest.subUidStart() + 100, uid);
+      } finally {
+        Files.deleteIfExists(host.toPath());
+      }
+    });
+
+    it("removes a rootfs tree containing subuid-owned entries", () -> {
+      if (!FgTest.hasUsermapCap() || !FgTest.hasSubIdRange()) {
+        FgTest.log.info("libkrun: skipping rootfs cleanup test "
+          + "(requires fg_usermap caps and subuid/subgid range)");
+        return;
+      }
+      var probe = "ff-cleanup-" + System.nanoTime();
+      var guestDir = "/tmp/" + probe;
+      var hostDir = new File(FgTest.rootfs(), "tmp/" + probe);
+      var args = FgTest.baseArgs("it-userns-cleanup");
+      args.addAll(List.of("--", "/bin/sh", "-c",
+        "mkdir -p " + guestDir + "/locked && "
+          + "touch " + guestDir + "/file " + guestDir + "/locked/nested && "
+          + "chown 101:101 " + guestDir + " " + guestDir + "/file "
+          + guestDir + "/locked " + guestDir + "/locked/nested && "
+          + "chmod 0555 " + guestDir + "/locked && echo CLEANUP-READY"));
+      try {
+        var r = FgTest.runVm("it-userns-cleanup", args);
+        assertEquals("expected guest setup to succeed: " + r.console(), 0, r.exitCode());
+        assertTrue("expected CLEANUP-READY in console: " + r.console(), r.console().contains("CLEANUP-READY"));
+        assertTrue("expected chowned rootfs entry", hostDir.isDirectory());
+        var uid = ((Number) Files.getAttribute(
+          new File(hostDir, "locked/nested").toPath(), "unix:uid")).longValue();
+        assertEquals(FgTest.subUidStart() + 100, uid);
+        FgProc.rmTree(hostDir);
+        assertFalse("expected rootfs tree to be removed", hostDir.exists());
+      } finally {
+        if (hostDir.exists()) {
+          FgProc.rmTree(hostDir);
+        }
+      }
+    });
+
+    it("removes symlinks without following them and ignores missing targets", () -> {
+      var victim = FgTest.freshDir("rmtree-victim");
+      Files.writeString(new File(victim, "keep.txt").toPath(), "keep");
+      var target = FgTest.freshDir("rmtree-target");
+      Files.writeString(new File(target, "inside.txt").toPath(), "x");
+      Files.createSymbolicLink(new File(target, "link").toPath(), victim.toPath());
+
+      FgProc.rmTree(target);
+      FgProc.rmTree(new File(
+        new File(FgTest.WORK, "rmtree-missing-" + System.nanoTime()), "nested"));
+
+      assertFalse("expected target tree to be removed", target.exists());
+      assertEquals("keep", Files.readString(new File(victim, "keep.txt").toPath()).trim());
+    });
+
     it("shares a host directory read-write", () -> {
       var host = FgTest.freshDir("vol-rw");
       Files.writeString(new File(host, "host.txt").toPath(), "from-host");

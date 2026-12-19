@@ -2,6 +2,7 @@
 
 #include "fg_root.h"
 
+#include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <linux/openat2.h>
@@ -104,4 +105,118 @@ char *fg_realpath_in_root(int root_fd, const char *rel) {
     }
     link[n] = '\0';
     return strdup(link);
+}
+
+static int fg_rm_dir_fd(int fd) {
+    DIR *dir = fdopendir(fd);
+    if (dir == NULL) {
+        int e = errno;
+        close(fd);
+        return -e;
+    }
+    int rc = 0;
+    for (;;) {
+        errno = 0;
+        struct dirent *ent = readdir(dir);
+        if (ent == NULL) {
+            if (errno != 0) {
+                rc = -errno;
+            }
+            break;
+        }
+        if (strcmp(ent->d_name, ".") == 0 || strcmp(ent->d_name, "..") == 0) {
+            continue;
+        }
+        char *name = strdup(ent->d_name);
+        if (name == NULL) {
+            rc = -ENOMEM;
+            break;
+        }
+        int dfd = dirfd(dir);
+        struct stat st;
+        if (fstatat(dfd, name, &st, AT_SYMLINK_NOFOLLOW) != 0) {
+            rc = -errno;
+        } else if (S_ISDIR(st.st_mode)) {
+            int child = openat(dfd, name, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
+            if (child < 0) {
+                rc = -errno;
+            } else {
+                rc = fg_rm_dir_fd(child);
+                if (rc == 0 && unlinkat(dfd, name, AT_REMOVEDIR) != 0) {
+                    rc = -errno;
+                }
+            }
+        } else if (unlinkat(dfd, name, 0) != 0) {
+            rc = -errno;
+        }
+        free(name);
+        if (rc != 0) {
+            break;
+        }
+    }
+    closedir(dir);
+    return rc;
+}
+
+int fg_rmtree(const char *path) {
+    if (path == NULL || path[0] == '\0') {
+        return -EINVAL;
+    }
+    char *copy = strdup(path);
+    if (copy == NULL) {
+        return -ENOMEM;
+    }
+    size_t n = strlen(copy);
+    while (n > 1 && copy[n - 1] == '/') {
+        copy[--n] = '\0';
+    }
+    if (strcmp(copy, "/") == 0) {
+        free(copy);
+        return -EINVAL;
+    }
+    char *slash = strrchr(copy, '/');
+    char *parent;
+    const char *leaf;
+    if (slash == NULL) {
+        parent = strdup(".");
+        leaf = copy;
+    } else if (slash == copy) {
+        parent = strdup("/");
+        leaf = copy + 1;
+    } else {
+        *slash = '\0';
+        parent = strdup(copy);
+        leaf = slash + 1;
+    }
+    if (parent == NULL) {
+        free(copy);
+        return -ENOMEM;
+    }
+    int pfd = open(parent, O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+    int saved = errno;
+    free(parent);
+    if (pfd < 0) {
+        free(copy);
+        return saved == ENOENT ? 0 : -saved;
+    }
+    int rc = 0;
+    struct stat st;
+    if (fstatat(pfd, leaf, &st, AT_SYMLINK_NOFOLLOW) != 0) {
+        rc = errno == ENOENT ? 0 : -errno;
+    } else if (S_ISDIR(st.st_mode)) {
+        int dfd = openat(pfd, leaf, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
+        if (dfd < 0) {
+            rc = -errno;
+        } else {
+            rc = fg_rm_dir_fd(dfd);
+            if (rc == 0 && unlinkat(pfd, leaf, AT_REMOVEDIR) != 0) {
+                rc = -errno;
+            }
+        }
+    } else if (unlinkat(pfd, leaf, 0) != 0) {
+        rc = -errno;
+    }
+    close(pfd);
+    free(copy);
+    return rc;
 }

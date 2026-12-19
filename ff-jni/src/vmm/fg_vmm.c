@@ -45,6 +45,7 @@ static const char *bridge_name = NULL;
 static const char *vm_id_arg = NULL;
 static int tap_up = 0;
 static int tap_down = 0;
+static const char *rm_tree_path = NULL;
 static int dhcp_enabled = 1;
 static int foreground = 0;
 static const char *log_file = NULL;
@@ -91,12 +92,12 @@ static void write_file(const char *path, const char *data) {
     }
 }
 
-static void write_single_line_map(void) {
+static void write_single_line_map(uid_t uid, gid_t gid) {
     char map[64];
     write_file("/proc/self/setgroups", "deny");
-    snprintf(map, sizeof(map), "0 %d 1\n", getuid());
+    snprintf(map, sizeof(map), "0 %lu 1\n", (unsigned long) uid);
     write_file("/proc/self/uid_map", map);
-    snprintf(map, sizeof(map), "0 %d 1\n", getgid());
+    snprintf(map, sizeof(map), "0 %lu 1\n", (unsigned long) gid);
     write_file("/proc/self/gid_map", map);
 }
 
@@ -190,13 +191,13 @@ static int run_usermap_helper(void) {
 }
 
 /* Enters a private mount namespace (plus a user namespace when unprivileged)
- * so the volume bind mounts below are isolated from the host. Must run while
- * the process is still single-threaded: unshare(CLONE_NEWUSER) is rejected once
- * other threads exist, so this is called before the log-ring thread starts. */
+ * for every VM so virtiofs guest credentials and volume bind mounts are
+ * isolated from the host. Must run while the process is still single-threaded:
+ * unshare(CLONE_NEWUSER) is rejected once other threads exist, so this is
+ * called before the log-ring thread starts. */
 static void setup_namespaces(void) {
-    if (volume_count == 0) {
-        return;
-    }
+    uid_t uid = getuid();
+    gid_t gid = getgid();
     if (geteuid() == 0) {
         if (unshare(CLONE_NEWNS) != 0) {
             fprintf(stderr, "[fg-vmm] unshare(CLONE_NEWNS): %s\n", strerror(errno));
@@ -210,15 +211,15 @@ static void setup_namespaces(void) {
                 exit(125);
             }
             fprintf(stderr,
-                    "[fg-vmm] WARNING: no subuid/subgid range for uid %d (or fg_usermap "
-                    "missing); using a single-uid mapping. Images that run as non-root "
-                    "uids will fail to chown; add a range in /etc/subuid and /etc/subgid.\n",
-                    getuid());
+                    "[fg-vmm] WARNING: no subuid/subgid range for uid %lu (or fg_usermap "
+                    "missing); using a single-uid mapping. Images that chown to non-root "
+                    "uids will fail; add a range in /etc/subuid and /etc/subgid.\n",
+                    (unsigned long) uid);
             if (r == 1 && unshare(CLONE_NEWUSER | CLONE_NEWNS) != 0) {
                 fprintf(stderr, "[fg-vmm] unshare(user+mount): %s\n", strerror(errno));
                 exit(125);
             }
-            write_single_line_map();
+            write_single_line_map(uid, gid);
         }
     }
     if (mount(NULL, "/", NULL, MS_REC | MS_PRIVATE, NULL) != 0) {
@@ -539,6 +540,8 @@ static void parse_args(int argc, char **argv) {
             tap_up = 1;
         } else if (strcmp(a, "--tap-down") == 0) {
             tap_down = 1;
+        } else if (strcmp(a, "--rm-tree") == 0 && i + 1 < argc) {
+            rm_tree_path = argv[++i];
         } else if (strcmp(a, "--no-dhcp") == 0) {
             dhcp_enabled = 0;
         } else if (strcmp(a, "--foreground") == 0) {
@@ -578,7 +581,7 @@ static void parse_args(int argc, char **argv) {
         if (command_count >= MAX_ITEMS) die("too many command args");
         command[command_count++] = argv[i];
     }
-    if (tap_up || tap_down) {
+    if (tap_up || tap_down || rm_tree_path != NULL) {
         return;
     }
     if (rootfs_dir == NULL) {
@@ -665,6 +668,16 @@ int main(int argc, char **argv) {
 
     if (tap_up || tap_down) {
         run_tap_utility();
+        return 0;
+    }
+
+    if (rm_tree_path != NULL) {
+        setup_namespaces();
+        int rc = fg_rmtree(rm_tree_path);
+        if (rc != 0) {
+            fprintf(stderr, "[fg-vmm] rm-tree %s: %s\n", rm_tree_path, strerror(-rc));
+            return 125;
+        }
         return 0;
     }
 

@@ -11,7 +11,9 @@ Requirements and constraints:
 - Creating/attaching TAP devices needs **`CAP_NET_ADMIN`**. `flc` refuses to start
   without it (see [Deployment](20-deployment.md)).
 - A TAP can be **attached by one process only** (`EBUSY`). `flc` creates the tap
-  persistently and hands it to the launcher.
+  persistently, sets its owner to the service user, and hands it to the launcher;
+  the owner lets the launcher attach it from inside its unprivileged user
+  namespace without host-netns `CAP_NET_ADMIN`.
 - TAPs are cleaned up automatically: the launcher forks a watcher that deletes
   exactly its own TAP (by ifindex) when the launcher exits, and `--tap-up` clears
   any stale device first. A stopped or exited VM therefore leaves no `ff*`

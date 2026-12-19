@@ -43,10 +43,13 @@ OS once, not reimplemented in the hypervisor:
 - a dedicated service user owns the VM storage dir (`--vm-dir`) and OCI cache dir
   (`--oci-dir`);
 - the `fg_vmm` launcher receives `cap_net_admin` (for TAP devices) from the
-  systemd unit's `AmbientCapabilities=CAP_NET_ADMIN`;
-- the `fg_usermap` helper carries `cap_setuid,cap_setgid` (root-owned, mode
-  `0750`) and maps the service user's `/etc/subuid`/`/etc/subgid` range into each
-  VM's user namespace, so guest images can run as arbitrary uids;
+  systemd unit's `AmbientCapabilities=CAP_NET_ADMIN`; persistent TAPs are created
+  with the service user as owner so the launcher can attach them from inside its
+  user namespace;
+- every unprivileged VM enters a user + mount namespace; the `fg_usermap` helper
+  carries `cap_setuid,cap_setgid` (root-owned, mode `0750`) and maps the service
+  user's `/etc/subuid`/`/etc/subgid` range into it, so guest images can run as
+  arbitrary uids and `chown` at runtime even without volumes;
 - the service user is in the **`kvm`** group (for `/dev/kvm`);
 - the VM storage dir is mounted **`nosuid,nodev,noexec`** (host-wide, e.g. via
   fstab) so files a guest plants in its rootfs (setuid binaries, device nodes,
@@ -61,9 +64,11 @@ never needs root.
 
 `flc` **refuses to start** if it lacks `CAP_NET_ADMIN` (the systemd unit grants it
 via `AmbientCapabilities`), since it could not create the per-VM TAP devices a
-stack needs. Do **not** `setcap` the deployed `fg_vmm`: a file-capped binary runs
-in the loader's secure-execution mode and cannot resolve the `libkrun*.so` files
-beside it.
+stack needs. Rootfs and stack cleanup runs through `fg_vmm --rm-tree`, which
+enters the same user-namespace mapping so mapped subuid-owned files chowned by a
+guest are removed cleanly. Do **not** `setcap` the deployed `fg_vmm`: a
+file-capped binary runs in the loader's secure-execution mode and cannot resolve
+the `libkrun*.so` files beside it.
 
 ```
 --vm-dir=PATH        VM storage directory (required)

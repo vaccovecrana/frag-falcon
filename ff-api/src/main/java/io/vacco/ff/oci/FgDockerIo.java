@@ -1,6 +1,7 @@
 package io.vacco.ff.oci;
 
 import com.google.gson.*;
+import io.vacco.ff.net.FgProc;
 import io.vacco.ff.net.FgRoot;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -427,7 +428,7 @@ public class FgDockerIo {
     progress.onBytes(0, totalBytes);
 
     var unzippedDir = store.newTmpDir("unzipped");
-    delete(rootfsDir, e -> log.warn("Unable to clear rootfs directory [{}]", rootfsDir, e));
+    FgProc.rmTree(rootfsDir);
     mkDirs(rootfsDir);
 
     try {

@@ -25,4 +25,7 @@ void fg_split_parent(const char *rel, char *parent, size_t plen, char *leaf, siz
  * or NULL on error. Used to hand a resolved mount target to mount(2). */
 char *fg_realpath_in_root(int root_fd, const char *rel);
 
+/* Recursively removes path without following symlinks. Returns 0 or -errno. */
+int fg_rmtree(const char *path);
+
 #endif

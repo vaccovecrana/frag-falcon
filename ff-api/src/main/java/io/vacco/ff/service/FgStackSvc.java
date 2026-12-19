@@ -259,8 +259,7 @@ public final class FgStackSvc implements AutoCloseable {
     for (var service : stack.serviceNames()) {
       try {
         var dir = serviceDir(id, service);
-        FgIo.delete(FgVmSvc.rootfsOf(dir), e -> {
-        });
+        FgProc.rmTree(FgVmSvc.rootfsOf(dir));
         FgIo.delete(FgVmSvc.imageOf(dir), e -> {
         });
       } finally {
@@ -279,9 +278,7 @@ public final class FgStackSvc implements AutoCloseable {
       for (var service : load(id).serviceNames()) {
         monitored.remove(key(id, service));
       }
-      FgIo.delete(stackDir(id), e -> {
-        throw new IllegalStateException("Unable to delete stack " + id, e);
-      });
+      FgProc.rmTree(stackDir(id));
     } finally {
       release(id, id);
     }

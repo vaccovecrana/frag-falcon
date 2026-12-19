@@ -124,29 +124,98 @@ public class FgTest {
     log.info("libkrun: {} -> {}", args, out.trim());
   }
 
+  private static String fileCaps(File bin) {
+    if (bin == null) {
+      return "";
+    }
+    var getcap = new File("/sbin/getcap");
+    if (!getcap.exists()) {
+      getcap = new File("/usr/sbin/getcap");
+    }
+    if (!getcap.exists()) {
+      return "";
+    }
+    try {
+      var p = new ProcessBuilder(getcap.getAbsolutePath(), bin.getAbsolutePath())
+        .redirectErrorStream(true).start();
+      var out = new String(p.getInputStream().readAllBytes());
+      p.waitFor();
+      return out;
+    } catch (Exception e) {
+      return "";
+    }
+  }
+
   /**
    * True when the configured launcher carries the cap_net_admin file capability.
    */
   public static boolean hasNetCap() {
-    var bin = io.vacco.ff.net.FgProc.launcherPath().toAbsolutePath().toString();
-    if (bin == null) {
-      return false;
-    }
-    var setcap = new File("/sbin/getcap");
-    if (!setcap.exists()) {
-      setcap = new File("/usr/sbin/getcap");
-    }
-    if (!setcap.exists()) {
-      return false;
-    }
+    return fileCaps(io.vacco.ff.net.FgProc.launcherPath().toFile()).contains("cap_net_admin");
+  }
+
+  public static boolean hasUsermapCap() {
+    var caps = fileCaps(io.vacco.ff.net.FgNative.path("fg_usermap").toFile());
+    return caps.contains("cap_setuid") && caps.contains("cap_setgid");
+  }
+
+  private static String currentUid() {
     try {
-      var p = new ProcessBuilder(setcap.getAbsolutePath(), bin).redirectErrorStream(true).start();
-      var out = new String(p.getInputStream().readAllBytes());
-      p.waitFor();
-      return out.contains("cap_net_admin");
-    } catch (Exception e) {
-      return false;
+      for (var line : Files.readAllLines(new File("/proc/self/status").toPath())) {
+        if (line.startsWith("Uid:")) {
+          return line.substring(4).trim().split("\\s+")[0];
+        }
+      }
+    } catch (Exception ignored) {
     }
+    return "";
+  }
+
+  public static long subUidStart() {
+    var user = System.getProperty("user.name", "");
+    var uid = currentUid();
+    try {
+      for (var line : Files.readAllLines(new File("/etc/subuid").toPath())) {
+        if (line.isBlank() || line.startsWith("#")) {
+          continue;
+        }
+        var parts = line.split(":");
+        if (parts.length >= 3 && (parts[0].equals(uid) || parts[0].equals(user))) {
+          try {
+            if (Long.parseLong(parts[2]) > 0) {
+              return Long.parseLong(parts[1]);
+            }
+          } catch (NumberFormatException ignored) {
+          }
+        }
+      }
+    } catch (Exception ignored) {
+    }
+    return -1;
+  }
+
+  public static boolean hasSubIdRange() {
+    var user = System.getProperty("user.name", "");
+    var uid = currentUid();
+    return subUidStart() >= 0 && hasSubIdEntry("/etc/subgid", user, uid);
+  }
+
+  private static boolean hasSubIdEntry(String file, String user, String uid) {
+    try {
+      for (var line : Files.readAllLines(new File(file).toPath())) {
+        if (line.isBlank() || line.startsWith("#")) {
+          continue;
+        }
+        var parts = line.split(":");
+        if (parts.length >= 3 && (parts[0].equals(uid) || parts[0].equals(user))) {
+          try {
+            return Long.parseLong(parts[2]) > 0;
+          } catch (NumberFormatException ignored) {
+          }
+        }
+      }
+    } catch (Exception ignored) {
+    }
+    return false;
   }
 
   public static File freshDir(String name) throws Exception {

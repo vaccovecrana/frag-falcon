@@ -27,10 +27,13 @@ not reimplemented in the hypervisor:
 - a dedicated service user owns the VM storage dir (`--vm-dir`) and the OCI cache
   dir (`--oci-dir`);
 - the `fg_vmm` launcher receives `cap_net_admin` (for TAP devices) from the
-  systemd unit's `AmbientCapabilities=CAP_NET_ADMIN`;
+  systemd unit's `AmbientCapabilities=CAP_NET_ADMIN`; every TAP is created with
+  the service user as owner so the launcher can attach it from inside its user
+  namespace;
 - the `fg_usermap` helper carries `cap_setuid,cap_setgid` (root-owned, mode
-  `0750`) and maps the service user's `/etc/subuid`/`/etc/subgid` range into each
-  VM's user namespace, so guest images can run as arbitrary uids (not just root);
+  `0750`) and maps the service user's `/etc/subuid`/`/etc/subgid` range into every
+  unprivileged VM's user namespace, so guest images can run as arbitrary uids
+  (not just root);
 - the service user is in the **`kvm`** group (for `/dev/kvm`);
 - the VM storage dir is mounted **`nosuid,nodev,noexec`** (host-wide, e.g. via
   fstab) so files a guest plants in its rootfs — setuid binaries, device nodes,
@@ -93,11 +96,14 @@ install a specific release or a local tarball, pass `--version TAG` or
 
 ## Volume ownership and UID mapping
 
-Host-directory volumes are shared through virtiofs. When a VM has volumes, the
-launcher enters a user namespace and `fg_usermap` maps the service user's
-`/etc/subuid`/`/etc/subgid` range into it. Guest filesystem access is translated
-to host credentials, so host data must be owned by the host UID/GID that
-corresponds to the UID/GID the workload uses inside the guest:
+Host-directory volumes are shared through virtiofs. Every unprivileged VM
+launcher enters a user namespace — even when no volumes are configured — and
+`fg_usermap` maps the service user's `/etc/subuid`/`/etc/subgid` range into it.
+That enables images that change ownership at runtime (for example nginx
+`chown`ing its cache directories) to work without a workaround volume. Guest
+filesystem access is translated to host credentials, so host data must be owned
+by the host UID/GID that corresponds to the UID/GID the workload uses inside the
+guest:
 
 | Guest UID/GID | Host UID/GID |
 |---|---|
@@ -115,6 +121,12 @@ Guest IDs outside the mapped range appear as overflow/nobody in the guest and
 cannot reliably read or write host data. This is common when migrating existing
 state from Docker or Podman, where host directories are often owned by `root` or
 another host user.
+
+Guest `chown` operations can also create rootfs entries owned by mapped host
+subuids. During image updates and stack deletion, `flc` removes these trees
+through the launcher's `--rm-tree` utility, which enters the same user-namespace
+mapping so mapped subuid-owned directories and files are cleaned up without
+leaving stale data behind.
 
 To prepare existing data before migrating:
 

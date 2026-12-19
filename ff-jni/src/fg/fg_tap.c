@@ -50,6 +50,15 @@ int create_tap_device(const char *if_name) {
         return -errno;
     }
 
+    err = ioctl(fd, TUNSETOWNER, (unsigned long) getuid());
+    if (err < 0) {
+        int saved = errno;
+        perror("Failed to set TUNSETOWNER");
+        close(fd);
+        delete_tap_device(if_name);
+        return -saved;
+    }
+
     sock = socket(AF_INET, SOCK_DGRAM, 0);
     if (sock < 0) {
         perror("Failed to open control socket");
