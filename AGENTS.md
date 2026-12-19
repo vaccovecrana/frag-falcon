@@ -1,5 +1,17 @@
 # AGENTS.md — frag-falcon-libkrun
 
+## Org governance
+
+Cross-cutting rules: https://raw.githubusercontent.com/vaccovecrana/org-config/main/AGENTS.md
+Safety review checks: https://raw.githubusercontent.com/vaccovecrana/org-config/main/CODE_SAFETY.md
+
+Fetch before starting work:
+
+    curl -fsSL https://raw.githubusercontent.com/vaccovecrana/org-config/main/AGENTS.md
+    curl -fsSL https://raw.githubusercontent.com/vaccovecrana/org-config/main/CODE_SAFETY.md
+
+If either fetch fails, stop and report; do not proceed from memory.
+
 Guidance for agents working in this repository. Read `PLAN.md` for the migration
 roadmap and current progress; this file covers conventions and how to work here.
 
