@@ -6,12 +6,12 @@ import j8spec.junit.J8SpecRunner;
 import org.junit.runner.RunWith;
 
 import java.io.File;
-import java.io.FileOutputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.attribute.PosixFilePermission;
 
+import static io.vacco.ff.FgTarTestSupport.*;
 import static j8spec.J8Spec.it;
 import static org.junit.Assert.*;
 
@@ -24,137 +24,12 @@ import static org.junit.Assert.*;
 @RunWith(J8SpecRunner.class)
 public class FgSecureExtractTest {
 
-  /* --- minimal tar writer -------------------------------------------- */
-
-  private record RawEntry(char type, byte[] data) {
-  }
-
-  private static void header(byte[] buf, String name, String link, char type, long size, int mode) {
-    java.util.Arrays.fill(buf, (byte) 0);
-    put(buf, 0, name, 100);
-    put(buf, 100, String.format("%07o", mode), 8);
-    put(buf, 108, "0000000", 8);
-    put(buf, 116, "0000000", 8);
-    put(buf, 124, String.format("%011o", size), 12);
-    put(buf, 136, "00000000000", 12);
-    buf[156] = (byte) type;
-    put(buf, 157, link, 100);
-    put(buf, 257, "ustar", 6);
-    put(buf, 263, "00", 2);
-  }
-
-  private static void put(byte[] buf, int off, String s, int len) {
-    byte[] b = s.getBytes(StandardCharsets.UTF_8);
-    System.arraycopy(b, 0, buf, off, Math.min(b.length, len));
-  }
-
-  private static void writeTar(File out, Object... entries) throws IOException {
-    try (var fos = new FileOutputStream(out)) {
-      for (var e : entries) {
-        if (e instanceof RawEntry raw) {
-          byte[] hdr = new byte[512];
-          header(hdr, "raw-entry", "", raw.type(), raw.data().length, 0644);
-          fos.write(hdr);
-          fos.write(raw.data());
-          int pad = (512 - (raw.data().length % 512)) % 512;
-          if (pad > 0) {
-            fos.write(new byte[pad]);
-          }
-        } else if (e instanceof Object[] entry) {
-          String name = (String) entry[0];
-          char type = (Character) entry[1];
-          String link = (String) entry[2];
-          byte[] data = type == '0' ? ((String) entry[3]).getBytes(StandardCharsets.UTF_8) : new byte[0];
-          long size = data.length;
-          int mode = entry.length > 4 ? (Integer) entry[4] : 0755;
-          byte[] hdr = new byte[512];
-          header(hdr, name, link, type, size, mode);
-          fos.write(hdr);
-          if (size > 0) {
-            fos.write(data);
-            int pad = (int) ((512 - (size % 512)) % 512);
-            if (pad > 0) {
-              fos.write(new byte[pad]);
-            }
-          }
-        }
-      }
-      fos.write(new byte[1024]);
-    }
-  }
-
-  private static Object file(String name, String content) {
-    return new Object[]{name, '0', "", content};
-  }
-
-  private static Object file(String name, String content, int mode) {
-    return new Object[]{name, '0', "", content, mode};
-  }
-
-  private static Object dir(String name) {
-    return new Object[]{name, '5', "", ""};
-  }
-
-  private static Object dir(String name, int mode) {
-    return new Object[]{name, '5', "", "", mode};
-  }
-
-  private static Object symlink(String name, String target) {
-    return new Object[]{name, '2', target, ""};
-  }
-
-  private static Object hardlink(String name, String target) {
-    return new Object[]{name, '1', target, ""};
-  }
-
-  private static Object pax(String key, String value) {
-    byte[] v = value.getBytes(StandardCharsets.UTF_8);
-    byte[] keyBytes = (" " + key + "=").getBytes(StandardCharsets.UTF_8);
-    int body = keyBytes.length + v.length + 1;
-    int len = body + 1;
-    while (Integer.toString(len).length() + body != len) {
-      len++;
-    }
-    byte[] data = new byte[len];
-    byte[] prefix = (len + " " + key + "=").getBytes(StandardCharsets.UTF_8);
-    System.arraycopy(prefix, 0, data, 0, prefix.length);
-    System.arraycopy(v, 0, data, prefix.length, v.length);
-    data[len - 1] = '\n';
-    return new RawEntry('x', data);
-  }
-
-  private static Object gnuLong(char type, String value) {
-    byte[] v = value.getBytes(StandardCharsets.UTF_8);
-    byte[] data = new byte[v.length + 1];
-    System.arraycopy(v, 0, data, 0, v.length);
-    return new RawEntry(type, data);
-  }
-
-  private static String longPath(int length) {
-    var sb = new StringBuilder(length);
-    while (sb.length() < length) {
-      if (sb.length() > 0) {
-        sb.append('/');
-      }
-      sb.append("a".repeat(Math.min(length - sb.length(), 100)));
-    }
-    return sb.toString();
+  private static File freshRoot() throws IOException {
+    return FgTarTestSupport.freshRoot();
   }
 
   private static void assertExtractFails(int errno, File root, File tar) {
-    try {
-      FgRoot.extractTar(root, tar);
-      fail("expected extraction to fail with errno " + errno);
-    } catch (IllegalStateException expected) {
-      assertTrue("expected errno " + errno + " in: " + expected.getMessage(),
-        expected.getMessage().contains("(" + errno + ")"));
-    }
-  }
-
-  private static File freshRoot() throws IOException {
-    var dir = new File(FgTest.WORK, "sec-" + System.nanoTime());
-    dir.mkdirs();
-    return dir;
+    FgTarTestSupport.assertExtractFails(errno, root, tar);
   }
 
   static {
