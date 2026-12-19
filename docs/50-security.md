@@ -16,7 +16,9 @@ VPN.
   host-wide, so files a guest plants in its rootfs (setuid binaries, device nodes,
   executables) are inert to host-side processes. The hypervisor audits this at
   startup and warns if it is missing. The `--oci-dir` holds only downloaded blobs
-  and needs no such hardening.
+  and needs no such hardening. Cached layer blobs are verified against the
+  manifest size and digest before extraction, and registry downloads reject
+  non-2xx HTTP responses.
 - **Writable but ephemeral rootfs.** The extracted rootfs is writable, so a guest
   can modify its own filesystem — but it is *eventually ephemeral*: deleting and
   re-provisioning a service discards it.

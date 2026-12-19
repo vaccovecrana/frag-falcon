@@ -78,7 +78,9 @@ beside it.
 set, on fast storage). `--oci-dir` holds the downloaded layer blob cache
 (read-mostly bulk storage — a slower disk is fine); the transient extraction temp
 lives under `<vm-dir>/oci-tmp`. Only `--vm-dir` needs the `nosuid,nodev,noexec`
-hardening.
+hardening. Each `flc` instance owns its `--oci-dir`; sharing one cache directory
+between multiple instances is unsupported. Cached layer blobs are verified against
+manifest size and digest, with corrupt entries automatically redownloaded.
 
 The hypervisor is **not meant to be exposed publicly**: it has no authentication
 and manages privileged networking. Keep it on a private LAN segment or behind a

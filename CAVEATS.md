@@ -510,6 +510,24 @@ Both are required and validated at startup. Only `--vm-dir` needs the
 is never exposed to guests. Extraction temp dirs are removed in a `finally`, and
 `FgOciStore.sweepTmp()` clears any orphaned ones at startup.
 
+**Cache ownership.** Each `flc` instance owns its `--oci-dir`. Sharing one OCI
+cache directory between multiple `flc` instances is unsupported and has undefined
+behavior; the per-digest download lock is in-process only and there are no
+cross-process file locks.
+
+**Blob integrity.** Cached layer blobs are validated before use: the entry must be
+a regular file, match the manifest layer `size` when present, and match the
+manifest digest computed over the raw compressed blob bytes (`sha256` or `sha512`;
+malformed digests, unsafe path components, and unsupported algorithms fail closed).
+Invalid cached entries are logged, deleted, and redownloaded automatically. Layer
+downloads are serialized in-process per digest and write directly to the final
+`blobs/<digest>` path; failed or partial downloads are deleted before retry. Each
+blob gets one initial attempt plus up to three retries (four total) for network/IO
+errors, truncated streams, and size or digest mismatches; non-retryable HTTP
+responses (such as 401/404) fail immediately. All registry GETs require a 2xx HTTP
+status, and the downloaded image config bytes are validated against the manifest
+`config.digest` and optional `config.size` before parsing JSON.
+
 
 ## 21. Docker-in-VM bridge networking
 

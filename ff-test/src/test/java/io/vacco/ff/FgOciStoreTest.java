@@ -20,13 +20,16 @@ import static org.junit.Assert.*;
 @RunWith(J8SpecRunner.class)
 public class FgOciStoreTest {
 
+  private static final String D1 = "sha256:" + "a".repeat(64);
+  private static final String D2 = "sha256:" + "b".repeat(64);
+
   static {
     it("keeps blobs on the cache root and temp on the work root", () -> {
       var cache = FgTest.freshDir("oci-store-cache");
       var work = FgTest.freshDir("oci-store-work");
       var store = new FgOciStore(cache, work);
 
-      var blob = store.blobFile("sha256:deadbeef");
+      var blob = store.blobFile(D1);
       assertEquals("blobs must live under the cache root", cache.getCanonicalFile(), blob.getParentFile().getParentFile().getCanonicalFile());
       assertEquals("blobs dir", new File(cache, FgOciStore.pBlobs).getCanonicalFile(), blob.getParentFile().getCanonicalFile());
 
@@ -44,7 +47,7 @@ public class FgOciStoreTest {
       assertTrue(stale.mkdirs());
       assertTrue(new File(stale, "layer.tar").createNewFile());
 
-      var blob = store.blobFile("sha256:keepme");
+      var blob = store.blobFile(D2);
       assertTrue(blob.createNewFile());
 
       store.sweepTmp();
