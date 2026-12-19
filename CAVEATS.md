@@ -282,11 +282,13 @@ boundary is **extraction**.
 RESOLVE_NO_MAGICLINKS)`**: every path is resolved as if chrooted into the rootfs,
 so `..` and absolute targets can never leave it. Rules:
 
-- Entry paths: relative, no `..`, no leading `/` — otherwise provisioning fails.
+- Entry paths: relative, no `..`, no leading `/`, and at most 4095 bytes —
+  otherwise provisioning fails (overlong paths return `ENAMETOOLONG`).
 - Symlink **targets** are stored verbatim (e.g. Alpine's `etc/mtab -> ../proc/mounts`
   and `/sbin/blkid -> /bin/busybox`), because a target is just data the guest
   resolves inside its own root.
-- Hardlink sources must resolve inside the root.
+- Hardlink sources must resolve inside the root; absolute hardlink targets are
+  rejected.
 - Device/FIFO entries are skipped (no `mknod`).
 - Any violation fails provisioning (no silent skip).
 - Volume mount points created by the launcher use the same confined `mkdir`
