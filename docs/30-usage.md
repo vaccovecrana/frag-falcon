@@ -52,6 +52,12 @@ GET    /api/v1/host             hypervisor host name (browser tab title)
 
 ## Service semantics
 
+- **Image expansion limits**: pulls and extractions fail closed on malformed or
+  truncated tar layers, and layer expansion is bounded by default (128 layers,
+  4 GiB uncompressed per layer, 16 GiB cumulative expanded bytes, 100:1
+  compression ratio). Limit failures report the violated bound and remove
+  partial expanded output. See
+  [CAVEATS §22](https://github.com/vaccovecrana/frag-falcon/blob/main/CAVEATS.md).
 - **Image**: every image reference must include an explicit registry host. Docker
   Hub short names are not expanded automatically, so official images must be
   written fully qualified as `docker.io/library/<name>:<tag>` (for example
