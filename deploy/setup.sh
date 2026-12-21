@@ -188,7 +188,14 @@ tarball_url="$(resolve_url || true)"
 [ -n "$tarball_url" ] || die "could not resolve a release tarball; pass --url or --version"
 
 tmp_dir="$(mktemp -d)"
-trap 'rm -rf "$tmp_dir"' EXIT
+stage_dir=""
+cleanup() {
+  rm -rf "$tmp_dir"
+  if [ -n "$stage_dir" ]; then
+    rm -rf "$stage_dir"
+  fi
+}
+trap cleanup EXIT
 tarball="$tmp_dir/frag-falcon.tar.gz"
 
 echo "downloading: $tarball_url"
@@ -262,17 +269,27 @@ fi
 # --- install binaries -------------------------------------------------------
 echo "installing binaries into: $install_dir"
 mkdir -p "$install_dir"
-tar -xzf "$tarball" -C "$install_dir" --strip-components=1
+stage_dir="$(mktemp -d "$install_dir/.stage.XXXXXX")"
+tar -xzf "$tarball" -C "$stage_dir" --strip-components=1
 
-helper="$install_dir/fg_usermap"
+helper="$stage_dir/fg_usermap"
 if [ -f "$helper" ]; then
   echo "setting fg_usermap capabilities"
   chown root:"$user" "$helper"
   chmod 0750 "$helper"
   setcap 'cap_setuid,cap_setgid+ep' "$helper"
 else
-  echo "warning: $helper not found; the launcher will fall back to a single-uid map" >&2
+  echo "warning: $install_dir/fg_usermap not found; the launcher will fall back to a single-uid map" >&2
 fi
+
+shopt -s dotglob nullglob
+staged=("$stage_dir"/*)
+shopt -u dotglob nullglob
+[ "${#staged[@]}" -gt 0 ] || die "downloaded release contains no files"
+for f in "${staged[@]}"; do
+  mv -f "$f" "$install_dir"/
+done
+rmdir "$stage_dir"
 
 # --- harden the vm-dir in /etc/fstab ----------------------------------------
 fstab_changed=0
@@ -299,6 +316,7 @@ ExecStart=$install_dir/flc --vm-dir=$vm_dir --oci-dir=$oci_dir --api-host=$api_h
 AmbientCapabilities=CAP_NET_ADMIN
 CapabilityBoundingSet=CAP_NET_ADMIN CAP_SETUID CAP_SETGID
 Restart=on-failure
+KillMode=process
 SyslogIdentifier=flc
 
 [Install]

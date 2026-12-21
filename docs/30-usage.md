@@ -99,9 +99,20 @@ for the exact compose subset.
 ## VM lifecycle & restart survival
 
 Each service runs as an independent launcher process (one process per VM). The
-launcher is **daemonized** (double-forked, reparented to init), so VMs are **not**
-killed when the hypervisor stops — a restarted `flc` re-adopts running VMs and
-reports them as `running`.
+launcher is **daemonized** (double-forked, `setsid`, reparented to init), and the
+installed `flc.service` sets `KillMode=process`, so `systemctl stop flc` and
+`systemctl restart flc` leave running VMs alive. A restarted `flc` re-adopts
+still-running VMs, reports them as `running`, keeps their `vm-dir` logs intact,
+and resumes their `restart:` policies.
+
+Re-adoption only discovers VMs whose processes are still alive: if a guest exits
+while `flc` is stopped, the service is reported `stopped` and is not restarted
+automatically until the stack is started again. `systemctl kill flc` signals the
+whole service cgroup by default and therefore kills the VMs too; host
+shutdown/reboot also kills them. On upgrades, the installer stages and renames
+binaries into place, but the first upgrade from a pre-`KillMode=process` unit can
+still kill running stacks once because that old unit uses systemd's default
+`control-group` kill.
 
 > Development note: when the backend is launched via `gradle run`, Ctrl-C tears
 > down the app JVM's process tree. Use the installed `flc` (or systemd) to

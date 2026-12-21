@@ -166,9 +166,12 @@ in M3 (the C launcher owns libkrun).
 10. **The launcher daemonizes itself; never `fork()` the JVM.** `fg_vmm`'s
     single-threaded `main()` `setsid()`s and double-forks (reparented to
     init/subreaper), so a launcher is not a descendant of the hypervisor and
-    survives a restart; a new `flc` re-adopts it via `/proc/<pid>/comm` in
-    `reconcile()`. The host JVM only `posix_spawn`s it (`FgProc.spawn`) — it must
-    **never** `fork()` (a fork in the multithreaded JVM can corrupt JVM state and
+    survives a restart when systemd lets it: the unit templates set
+    `KillMode=process` because systemd's default `control-group` kills every
+    process in the service cgroup (including daemonized launchers) on
+    stop/restart. A new `flc` re-adopts only still-alive launchers via
+    `/proc/<pid>/comm` in `reconcile()`. The host JVM only `posix_spawn`s it
+    (`FgProc.spawn`) — it must **never** `fork()` (a fork in the multithreaded JVM can corrupt JVM state and
     crash unrelated threads; this caused a real `SIGSEGV`). The host therefore
     **can't `waitpid()`** on a launcher; liveness is `pidOf`, and `FgVmSvc.start`
     waits (bounded poll) for `pidOf(vmid)` to appear. The posix_spawn *intermediate*
@@ -202,9 +205,12 @@ extraction).
 The deployment is **rootless**: a service user owns the vm dir and runs `ff-app`;
 the systemd unit grants `fg_vmm` `cap_net_admin` via `AmbientCapabilities`
 (**never `setcap`** — a file cap forces secure-execution mode and breaks
-`$ORIGIN`); the user is in the `kvm` group; the vm dir is mounted
-`nosuid,nodev,noexec` host-wide. See `deploy/setup.sh`, `deploy/flc.service`, and
-CAVEATS §4 and §14–§15.
+`$ORIGIN`), sets `KillMode=process` so service restarts leave VM launchers
+running for re-adoption, and `deploy/setup.sh` stages release binaries on the
+install filesystem and renames them into place (preserving running mappings and
+`fg_usermap` ownership/mode/caps); the user is in the `kvm` group; the vm dir is
+mounted `nosuid,nodev,noexec` host-wide. See `deploy/setup.sh`,
+`deploy/flc.service`, and CAVEATS §4, §14–§15 and §19.
 
 ## UI direction (when the UI milestone starts)
 
