@@ -23,7 +23,9 @@ import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.List;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.locks.ReentrantLock;
 
 import static io.vacco.shax.logging.ShArgument.kv;
@@ -39,6 +41,8 @@ public class FgVmSvc {
 
   private static final long SPAWN_DISCOVERY_TIMEOUT_MS = 2000;
   private static final long SPAWN_DISCOVERY_POLL_MS = 50;
+  private static final int TAP_DOWN_ATTEMPTS = 5;
+  private static final long TAP_DOWN_RETRY_MS = 100;
 
   /**
    * Serializes provisioning per image reference. Two services pulling the same
@@ -76,7 +80,16 @@ public class FgVmSvc {
    * reaches boot or gets persisted.
    */
   public static FgVm build(FgVm vm, File vmRoot, FgOciStore store, FgOciProgress progress) {
-    vm.image = FgDockerIo.extract(vm.image.source, rootfsOf(vmRoot), store, progress);
+    FgIo.delete(imageOf(vmRoot));
+    FgImage extracted;
+    try {
+      extracted = FgDockerIo.extract(vm.image.source, rootfsOf(vmRoot), store, progress);
+    } catch (RuntimeException e) {
+      throw new IllegalStateException(
+        "Failed to rebuild image [" + vm.image.source + "] for VM [" + vm.tag.id + "]: " + e.getMessage(), e
+      );
+    }
+    vm.image = extracted;
     var violations = FgValid.validateImage(vm.image);
     if (!violations.isEmpty()) {
       throw new FgValidationException(
@@ -100,9 +113,29 @@ public class FgVmSvc {
   public static FgImage loadImage(File vmRoot) {
     var f = imageOf(vmRoot);
     if (!f.exists()) {
+      if (rootfsOf(vmRoot).exists()) {
+        log.warn("image metadata [{}] is missing; will re-provision", kv("image", f));
+      }
       return null;
     }
-    var img = FgIo.fromJson(f, FgImage.class, GSON);
+    if (!f.isFile()) {
+      log.warn("image metadata [{}] is not a regular file; will re-provision", kv("image", f));
+      return null;
+    }
+    FgImage img;
+    try {
+      img = FgIo.fromJson(f, FgImage.class, GSON);
+    } catch (RuntimeException e) {
+      log.warn(
+        "image metadata [{}] is malformed or unreadable ({}); will re-provision: {}",
+        kv("image", f), e.getClass().getSimpleName(), kv("reason", String.valueOf(e.getMessage()))
+      );
+      return null;
+    }
+    if (img == null) {
+      log.warn("image metadata [{}] is empty; will re-provision", kv("image", f));
+      return null;
+    }
     var violations = FgValid.validateImage(img);
     if (!violations.isEmpty()) {
       log.warn(
@@ -167,6 +200,52 @@ public class FgVmSvc {
    *
    * @return the launcher pid
    */
+  interface FgStartOps {
+    int spawn(String vmid, List<String> args, Path log);
+
+    int pidOf(String vmid);
+
+    void tapUp(String tapName, String bridge);
+
+    void tapDown(String tapName);
+
+    long timeoutMs();
+
+    long pollMs();
+  }
+
+  private static final FgStartOps START_OPS = new FgStartOps() {
+    @Override
+    public int spawn(String vmid, List<String> args, Path log) {
+      return FgProc.spawn(vmid, args, log);
+    }
+
+    @Override
+    public int pidOf(String vmid) {
+      return FgProc.pidOf(vmid);
+    }
+
+    @Override
+    public void tapUp(String tapName, String bridge) {
+      FgTap.up(tapName, bridge);
+    }
+
+    @Override
+    public void tapDown(String tapName) {
+      FgTap.down(tapName);
+    }
+
+    @Override
+    public long timeoutMs() {
+      return SPAWN_DISCOVERY_TIMEOUT_MS;
+    }
+
+    @Override
+    public long pollMs() {
+      return SPAWN_DISCOVERY_POLL_MS;
+    }
+  };
+
   public static int start(FgVm vm, File vmRoot, FgOciStore store, FgOciProgress progress) {
     var vmid = vm.tag.id;
     var running = FgProc.pidOf(vmid);
@@ -174,82 +253,174 @@ public class FgVmSvc {
       return running;
     }
     FgIo.mkDirs(vmRoot);
-    if (isProvisioned(vm, vmRoot)) {
-      var img = loadImage(vmRoot);
-      if (img != null) {
+    provision(vm, vmRoot, store, progress);
+    validateWorkingDir(vm, vmRoot);
+    return launch(vm, vmRoot, START_OPS);
+  }
+
+  static int launch(FgVm vm, File vmRoot, FgStartOps ops) {
+    var vmid = vm.tag.id;
+    var tapName = vm.network == null ? null : vm.network.tapName;
+    try {
+      if (tapName != null) {
+        ops.tapUp(tapName, vm.network.brIf);
+      }
+      var rc = ops.spawn(vmid, FgVmLaunch.args(vm, vmRoot), logOf(vmRoot).toPath());
+      if (rc != 0) {
+        throw new IllegalStateException(
+          "failed to spawn launcher for " + vmid + " (spawn returned " + rc + ")"
+        );
+      }
+      return awaitPid(vmid, vmRoot, ops);
+    } catch (RuntimeException e) {
+      if (tapName != null) {
+        try {
+          ops.tapDown(tapName);
+        } catch (Exception cleanup) {
+          e.addSuppressed(cleanup);
+        }
+      }
+      throw e;
+    }
+  }
+
+  private static void provision(FgVm vm, File vmRoot, FgOciStore store, FgOciProgress progress) {
+    var img = loadImage(vmRoot);
+    if (img != null) {
+      vm.image = img;
+      return;
+    }
+    var lock = lockFor(vm.image.source);
+    lock.lock();
+    try {
+      img = loadImage(vmRoot);
+      if (img == null) {
+        build(vm, vmRoot, store, progress);
+      } else {
         vm.image = img;
       }
-    } else {
-      var lock = lockFor(vm.image.source);
-      lock.lock();
-      try {
-        if (!isProvisioned(vm, vmRoot)) {
-          build(vm, vmRoot, store, progress);
-        } else {
-          var img = loadImage(vmRoot);
-          if (img != null) {
-            vm.image = img;
-          }
-        }
-      } finally {
-        lock.unlock();
-      }
+    } finally {
+      lock.unlock();
     }
-    validateWorkingDir(vm, vmRoot);
-    if (vm.network != null && vm.network.tapName != null) {
-      FgTap.up(vm.network.tapName, vm.network.brIf);
-    }
-    var rc = FgProc.spawn(vmid, FgVmLaunch.args(vm, vmRoot), logOf(vmRoot).toPath());
-    if (rc != 0) {
-      throw new IllegalStateException("failed to spawn launcher for " + vmid);
-    }
-    return awaitPid(vmid);
   }
 
   /**
    * Waits for the reparented launcher to publish its process name so {@link FgProc#pidOf}
    * can discover it. The launcher double-forks and only sets {@code /proc/<pid>/comm}
    * after entering its namespaces and log ring, so discovery is not instantaneous.
-   *
-   * @return the launcher pid, or -1 if it is not found within the timeout
    */
-  private static int awaitPid(String vmid) {
-    var deadline = System.currentTimeMillis() + SPAWN_DISCOVERY_TIMEOUT_MS;
-    int pid;
-    while ((pid = FgProc.pidOf(vmid)) <= 0) {
-      if (System.currentTimeMillis() >= deadline) {
-        return -1;
+  private static int awaitPid(String vmid, File vmRoot, FgStartOps ops) {
+    var timeoutMs = ops.timeoutMs();
+    var pollMs = ops.pollMs();
+    var deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(timeoutMs);
+    while (true) {
+      var pid = ops.pidOf(vmid);
+      if (pid > 0) {
+        return pid;
+      }
+      if (System.nanoTime() >= deadline) {
+        throw new IllegalStateException(
+          "launcher for VM [" + vmid + "] did not publish its process name within " + timeoutMs
+            + " ms; check launcher log [" + logOf(vmRoot) + "] for startup errors"
+        );
       }
       try {
-        Thread.sleep(SPAWN_DISCOVERY_POLL_MS);
+        Thread.sleep(pollMs);
       } catch (InterruptedException e) {
         Thread.currentThread().interrupt();
-        return FgProc.pidOf(vmid);
+        throw new IllegalStateException(
+          "interrupted while waiting for launcher of VM [" + vmid + "] to appear", e
+        );
       }
     }
-    return pid;
   }
 
   /**
    * Stops the VM (SIGTERM) and removes its TAP.
    */
   public static int stop(FgVm vm) {
-    var pid = FgProc.pidOf(vm.tag.id);
+    return stop(vm.tag.id, vm.network == null ? null : vm.network.tapName);
+  }
+
+  /**
+   * Stops a VM by id without parsing a stack definition, always attempting TAP
+   * cleanup (even when the launcher is already gone) and surfacing failures.
+   */
+  public static int stop(String vmid, String tapName) {
+    var pid = FgProc.pidOf(vmid);
+    var failures = new ArrayList<IllegalStateException>();
     if (pid > 0) {
       try {
-        FgProc.terminate(pid);
+        int rc = FgProc.terminate(pid);
+        if (rc != 0 && FgProc.pidOf(vmid) > 0) {
+          failures.add(new IllegalStateException(
+            "Unable to terminate launcher for VM [" + vmid + "] pid " + pid + " (rc=" + rc + ")"
+          ));
+        }
       } catch (Exception e) {
-        log.error("terminate failed: {}", vm.tag.id, e);
+        if (FgProc.pidOf(vmid) > 0) {
+          failures.add(new IllegalStateException(
+            "Unable to terminate launcher for VM [" + vmid + "] pid " + pid, e
+          ));
+        }
       }
     }
-    if (vm.network != null && vm.network.tapName != null) {
+    if (tapName != null) {
       try {
-        FgTap.down(vm.network.tapName);
+        tapDown(tapName);
       } catch (Exception e) {
-        log.error("tap-down failed: {} {}", vm.tag.id, vm.network.tapName, e);
+        failures.add(new IllegalStateException(
+          "Unable to remove TAP [" + tapName + "] for VM [" + vmid + "]: " + errorMessage(e), e
+        ));
       }
+    }
+    if (!failures.isEmpty()) {
+      var parts = new ArrayList<String>();
+      for (var f : failures) {
+        parts.add(f.getMessage());
+      }
+      var ex = new IllegalStateException("Failed to stop VM [" + vmid + "]: " + String.join("; ", parts));
+      for (var f : failures) {
+        ex.addSuppressed(f);
+      }
+      throw ex;
     }
     return pid;
+  }
+
+  private static void tapDown(String tapName) {
+    Exception last = null;
+    for (int attempt = 1; attempt <= TAP_DOWN_ATTEMPTS; attempt++) {
+      try {
+        FgTap.down(tapName);
+        if (!FgTap.exists(tapName)) {
+          return;
+        }
+        last = new IllegalStateException("TAP [" + tapName + "] still exists after --tap-down");
+      } catch (Exception e) {
+        last = e;
+      }
+      if (attempt < TAP_DOWN_ATTEMPTS) {
+        try {
+          Thread.sleep(TAP_DOWN_RETRY_MS);
+        } catch (InterruptedException e) {
+          Thread.currentThread().interrupt();
+          throw new IllegalStateException("Interrupted while removing TAP [" + tapName + "]", e);
+        }
+      }
+    }
+    throw new IllegalStateException(
+      "Unable to remove TAP [" + tapName + "] after " + TAP_DOWN_ATTEMPTS + " attempts: " + errorMessage(last),
+      last
+    );
+  }
+
+  private static String errorMessage(Throwable e) {
+    if (e == null) {
+      return "unknown error";
+    }
+    var message = e.getMessage();
+    return message == null || message.isBlank() ? e.getClass().getSimpleName() : message;
   }
 
   public static FgVmStatus statusOf(FgVm vm) {

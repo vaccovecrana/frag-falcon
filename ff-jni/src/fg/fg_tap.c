@@ -1,10 +1,13 @@
+#define _GNU_SOURCE
 #include "fg_tap.h"
 
 #include <dirent.h>
 #include <fcntl.h>
+#include <poll.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/ioctl.h>
+#include <time.h>
 #include <unistd.h>
 #include <stdio.h>
 #include <errno.h>
@@ -19,16 +22,38 @@
 #include <sys/socket.h>
 
 #define SIOCBRADDIF	0x89a2
+#define FG_TAP_DELETE_TIMEOUT_MS 2000
+#define FG_TAP_GONE_TIMEOUT_MS 2000
+#define FG_TAP_GONE_POLL_MS 20
+
+static long monotonic_ms(void) {
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return ts.tv_sec * 1000L + ts.tv_nsec / 1000000L;
+}
+
+static int fail_tap(int fd, int sock, const char *if_name, int err) {
+    if (sock >= 0) {
+        close(sock);
+    }
+    if (fd >= 0) {
+        close(fd);
+    }
+    delete_tap_device(if_name);
+    return -err;
+}
 
 int create_tap_device(const char *if_name) {
     struct ifreq ifr;
-    int sock;
+    int sock = -1;
     int err;
+    int saved;
 
     int fd = open("/dev/net/tun", O_RDWR);
     if (fd < 0) {
+        saved = errno;
         perror("Failed to open /dev/net/tun");
-        return -errno;
+        return -saved;
     }
 
     memset(&ifr, 0, sizeof(ifr));
@@ -38,32 +63,32 @@ int create_tap_device(const char *if_name) {
 
     err = ioctl(fd, TUNSETIFF, &ifr);
     if (err < 0) {
+        saved = errno;
         perror("Failed to set TUNSETIFF");
         close(fd);
-        return -errno;
+        return -saved;
     }
 
     err = ioctl(fd, TUNSETPERSIST, 1);
     if (err < 0) {
+        saved = errno;
         perror("Failed to set TUNSETPERSIST");
         close(fd);
-        return -errno;
+        return -saved;
     }
 
     err = ioctl(fd, TUNSETOWNER, (unsigned long) getuid());
     if (err < 0) {
-        int saved = errno;
+        saved = errno;
         perror("Failed to set TUNSETOWNER");
-        close(fd);
-        delete_tap_device(if_name);
-        return -saved;
+        return fail_tap(fd, sock, if_name, saved);
     }
 
     sock = socket(AF_INET, SOCK_DGRAM, 0);
     if (sock < 0) {
+        saved = errno;
         perror("Failed to open control socket");
-        close(fd);
-        return -errno;
+        return fail_tap(fd, sock, if_name, saved);
     }
 
     memset(&ifr, 0, sizeof(ifr));
@@ -72,20 +97,18 @@ int create_tap_device(const char *if_name) {
 
     err = ioctl(sock, SIOCGIFFLAGS, &ifr);
     if (err < 0) {
+        saved = errno;
         perror("Failed to get interface flags");
-        close(sock);
-        close(fd);
-        return -errno;
+        return fail_tap(fd, sock, if_name, saved);
     }
 
     ifr.ifr_flags |= IFF_UP | IFF_RUNNING;
 
     err = ioctl(sock, SIOCSIFFLAGS, &ifr);
     if (err < 0) {
+        saved = errno;
         perror("Failed to set interface flags");
-        close(sock);
-        close(fd);
-        return -errno;
+        return fail_tap(fd, sock, if_name, saved);
     }
 
     close(sock);
@@ -106,18 +129,28 @@ int tap_ifindex(const char *if_name) {
 
 int delete_tap_device_index(int ifindex) {
     if (ifindex <= 0) {
-        return -2;
+        return 0;
     }
-    int fd = socket(AF_NETLINK, SOCK_RAW, NETLINK_ROUTE);
+    int fd = socket(AF_NETLINK, SOCK_RAW | SOCK_CLOEXEC, NETLINK_ROUTE);
     if (fd < 0) {
-        return -3;
+        return -errno;
+    }
+
+    struct sockaddr_nl local;
+    memset(&local, 0, sizeof(local));
+    local.nl_family = AF_NETLINK;
+    if (bind(fd, (struct sockaddr *) &local, sizeof(local)) < 0) {
+        int saved = errno;
+        close(fd);
+        return -saved;
     }
 
     struct nl_req req;
     memset(&req, 0, sizeof(req));
     req.nlh.nlmsg_len = NLMSG_LENGTH(sizeof(struct ifinfomsg));
     req.nlh.nlmsg_type = RTM_DELLINK;
-    req.nlh.nlmsg_flags = NLM_F_REQUEST;
+    req.nlh.nlmsg_flags = NLM_F_REQUEST | NLM_F_ACK;
+    req.nlh.nlmsg_seq = 1;
     req.ifi.ifi_family = AF_UNSPEC;
     req.ifi.ifi_index = ifindex;
 
@@ -135,13 +168,109 @@ int delete_tap_device_index(int ifindex) {
         .msg_iovlen = 1
     };
 
-    int result = sendmsg(fd, &msg, 0);
+    if (sendmsg(fd, &msg, 0) < 0) {
+        int saved = errno;
+        close(fd);
+        return -saved;
+    }
+
+    int result = 0;
+    long deadline = monotonic_ms() + FG_TAP_DELETE_TIMEOUT_MS;
+    char buf[4096];
+    for (;;) {
+        long remaining = deadline - monotonic_ms();
+        if (remaining <= 0) {
+            result = -ETIMEDOUT;
+            break;
+        }
+        struct pollfd pfd = {.fd = fd, .events = POLLIN};
+        int pr = poll(&pfd, 1, (int) remaining);
+        if (pr < 0) {
+            if (errno == EINTR) {
+                continue;
+            }
+            result = -errno;
+            break;
+        }
+        if (pr == 0) {
+            result = -ETIMEDOUT;
+            break;
+        }
+        struct sockaddr_nl from;
+        struct iovec riov = {
+            .iov_base = buf,
+            .iov_len = sizeof(buf)
+        };
+        struct msghdr rmsg = {
+            .msg_name = &from,
+            .msg_namelen = sizeof(from),
+            .msg_iov = &riov,
+            .msg_iovlen = 1
+        };
+        ssize_t n = recvmsg(fd, &rmsg, 0);
+        if (n < 0) {
+            if (errno == EINTR) {
+                continue;
+            }
+            result = -errno;
+            break;
+        }
+        int done = 0;
+        int len = (int) n;
+        for (struct nlmsghdr *nh = (struct nlmsghdr *) buf;
+             NLMSG_OK(nh, len);
+             nh = NLMSG_NEXT(nh, len)) {
+            if (nh->nlmsg_seq != 1) {
+                continue;
+            }
+            if (nh->nlmsg_type == NLMSG_ERROR) {
+                struct nlmsgerr *err = (struct nlmsgerr *) NLMSG_DATA(nh);
+                if (err->error == 0 || err->error == -ENODEV || err->error == -ENOENT) {
+                    result = 0;
+                } else {
+                    result = err->error < 0 ? err->error : -err->error;
+                }
+                done = 1;
+                break;
+            }
+            if (nh->nlmsg_type == NLMSG_DONE) {
+                result = 0;
+                done = 1;
+                break;
+            }
+        }
+        if (done) {
+            break;
+        }
+    }
     close(fd);
-    return (result >= 0) ? 0 : -4;
+    return result;
 }
 
 int delete_tap_device(const char *if_name) {
-    return delete_tap_device_index(tap_ifindex(if_name));
+    if (if_name == NULL || if_name[0] == '\0') {
+        return -EINVAL;
+    }
+    int ifindex = tap_ifindex(if_name);
+    if (ifindex <= 0) {
+        return 0;
+    }
+    int rc = delete_tap_device_index(ifindex);
+    if (rc != 0) {
+        return rc;
+    }
+    long deadline = monotonic_ms() + FG_TAP_GONE_TIMEOUT_MS;
+    while (if_nametoindex(if_name) != 0) {
+        if (monotonic_ms() >= deadline) {
+            return -ETIMEDOUT;
+        }
+        struct timespec ts = {
+            .tv_sec = 0,
+            .tv_nsec = FG_TAP_GONE_POLL_MS * 1000000L
+        };
+        nanosleep(&ts, NULL);
+    }
+    return 0;
 }
 
 int is_tap_attached_to_bridge(const char *if_name, const char *br_name) {

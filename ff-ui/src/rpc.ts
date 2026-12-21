@@ -99,6 +99,7 @@ export interface FgStackStatus {
   id?: string;
   state?: FgStackState;
   services?: Map<string, FgServiceStatus>;
+  error?: string;
 }
 
 export interface FgStackStatusResult extends RvResult {

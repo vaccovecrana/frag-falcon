@@ -39,7 +39,7 @@ or truncated entries are discarded and redownloaded automatically.
 ## REST API
 
 ```
-GET    /api/v1/stack            list stacks with derived state
+GET    /api/v1/stack            list stacks with derived state (corrupt definitions appear as failed)
 GET    /api/v1/stack/{id}       fetch a stack definition
 POST   /api/v1/stack            create/update a stack
 DELETE /api/v1/stack/{id}       stop and delete a stack
@@ -91,6 +91,22 @@ GET    /api/v1/host             hypervisor host name (browser tab title)
 - **restart**: `always | unless-stopped | on-failure | no` (default
   `unless-stopped`). `on-failure` is treated as `always` — the supervisor has no
   exit code, only process liveness.
+- **Start failure and rollback**: if the launcher cannot be spawned or does
+  not publish its process name before discovery times out, start throws an
+  actionable error naming the VM and log path, removes any TAP it created for
+  the attempt, and records the service as `failed` with the error message.
+- **Corrupt stack definitions**: a malformed, unreadable, or invalid
+  `stack.json` is isolated per stack. `GET /api/v1/stack` still returns HTTP 200
+  and reports that stack with `state: failed` and an `error` message while
+  other stacks remain usable; the UI shows the failure and disables Start,
+  Stop, Update, and Edit for that stack. Lifecycle operations (`start`, `stop`,
+  `update`, `delete`) reject corrupt definitions with an actionable error and
+  leave the stack directory in place for repair.
+- **Image self-heal**: a missing, malformed, or invalid per-service
+  `image.json` is treated as unprovisioned; the next start logs a warning and
+  re-extracts the image before booting. Rebuilds delete stale `image.json`
+  metadata first, so a failed extraction cannot leave old metadata behind and
+  the next start retries cleanly.
 
 `ports` and `networks` are ignored: each VM gets its own bridge IP, so it owns its
 port space. See [CAVEATS §11](https://github.com/vaccovecrana/frag-falcon/blob/main/CAVEATS.md)
@@ -104,6 +120,13 @@ installed `flc.service` sets `KillMode=process`, so `systemctl stop flc` and
 `systemctl restart flc` leave running VMs alive. A restarted `flc` re-adopts
 still-running VMs, reports them as `running`, keeps their `vm-dir` logs intact,
 and resumes their `restart:` policies.
+
+Stopping a stack stops every service and removes every service's TAP device,
+even when a VM is already stopped or its launcher exited concurrently. Cleanup
+failures are collected across all services and returned as an aggregate error;
+the failed service is marked `failed` with the error message. Deleting a stack
+stops it first and aborts if stop/TAP cleanup fails, leaving the stack definition
+in place so the stop can be retried.
 
 Re-adoption only discovers VMs whose processes are still alive: if a guest exits
 while `flc` is stopped, the service is reported `stopped` and is not restarted
