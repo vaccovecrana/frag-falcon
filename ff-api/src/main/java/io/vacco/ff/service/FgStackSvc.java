@@ -86,6 +86,7 @@ public final class FgStackSvc implements AutoCloseable {
   /* ----- paths -------------------------------------------------------- */
 
   public File stackDir(String id) {
+    FgValid.requireStackId(id);
     return new File(vmDir, id);
   }
 
@@ -94,6 +95,8 @@ public final class FgStackSvc implements AutoCloseable {
   }
 
   public File serviceDir(String id, String service) {
+    FgValid.requireStackId(id);
+    FgValid.requireServiceName(service);
     return new File(stackDir(id), service);
   }
 
@@ -131,11 +134,14 @@ public final class FgStackSvc implements AutoCloseable {
   }
 
   public FgStack load(String id) {
+    FgValid.requireStackId(id);
     var f = stackJson(id);
     if (!f.isFile()) {
       throw new IllegalArgumentException("No such stack: " + id);
     }
-    return FgIo.fromJson(f, FgStack.class, gson);
+    var stack = FgIo.fromJson(f, FgStack.class, gson);
+    FgValid.requireStackIdentifiers(id, stack);
+    return stack;
   }
 
   public List<FgStackStatus> list() {
@@ -143,8 +149,9 @@ public final class FgStackSvc implements AutoCloseable {
     var dirs = vmDir.listFiles(File::isDirectory);
     if (dirs != null) {
       for (var d : dirs) {
-        if (stackJson(d.getName()).isFile()) {
-          out.add(status(d.getName()));
+        var name = d.getName();
+        if (FgValid.validStackId(name) && stackJson(name).isFile()) {
+          out.add(status(name));
         }
       }
     }
@@ -167,79 +174,99 @@ public final class FgStackSvc implements AutoCloseable {
     }
   }
 
-  private boolean claim(String id, String service) {
+  private synchronized boolean claim(String id, String service) {
     return active.add(key(id, service));
   }
 
-  private void release(String id, String service) {
+  private synchronized void release(String id, String service) {
     active.remove(key(id, service));
   }
 
-  public FgStackStatus start(String id) {
-    var stack = load(id);
-    validate(stack);
-    var order = FgStackPlan.startOrder(stack);
-    for (var service : order) {
-      if (!claim(id, service)) {
+  private synchronized void claimAll(String id, List<String> services) {
+    for (var service : services) {
+      FgValid.requireServiceName(service);
+      if (active.contains(key(id, service))) {
         throw new FgBusyException(id, service);
       }
     }
-    ops.submit(() -> {
-      for (var service : order) {
-        var k = key(id, service);
+    for (var service : services) {
+      active.add(key(id, service));
+    }
+  }
+
+  private void releaseAll(String id, List<String> services) {
+    for (var service : services) {
+      release(id, service);
+    }
+  }
+
+  public FgStackStatus start(String id) {
+    FgValid.requireStackId(id);
+    var stack = load(id);
+    validate(stack);
+    var order = FgStackPlan.startOrder(stack);
+    claimAll(id, order);
+    try {
+      ops.submit(() -> {
         try {
-          var vm = toVm(stack, service);
-          var dir = serviceDir(id, service);
-          var mon = new Mon();
-          mon.stackId = id;
-          mon.service = service;
-          mon.vmid = vm.tag.id;
-          mon.policy = stack.services.get(service).restart;
-          mon.desired = true;
-          mon.lastStart = System.currentTimeMillis();
-          mon.vm = vm;
-          mon.dir = dir;
-          monitored.put(k, mon);
-          FgVmSvc.start(vm, dir, store, progressListener(id, service));
-          live.remove(k);
-        } catch (Exception e) {
-          // A failed start (bad image, missing bridge, launch error) is not a
-          // crash to be restarted: stop monitoring so the supervisor does not
-          // retry it in a loop. `restart:` governs post-success exits only.
-          monitored.remove(k);
-          live.put(
-            k,
-            FgServiceStatus.of(
-              service, FgVmId.of(id, service), FgVmState.failed, -1).withError(e.getMessage()
-            )
-          );
+          for (var service : order) {
+            var k = key(id, service);
+            try {
+              var vm = toVm(stack, service);
+              var dir = serviceDir(id, service);
+              var mon = new Mon();
+              mon.stackId = id;
+              mon.service = service;
+              mon.vmid = vm.tag.id;
+              mon.policy = stack.services.get(service).restart;
+              mon.desired = true;
+              mon.lastStart = System.currentTimeMillis();
+              mon.vm = vm;
+              mon.dir = dir;
+              monitored.put(k, mon);
+              FgVmSvc.start(vm, dir, store, progressListener(id, service));
+              live.remove(k);
+            } catch (Exception e) {
+              // A failed start (bad image, missing bridge, launch error) is not a
+              // crash to be restarted: stop monitoring so the supervisor does not
+              // retry it in a loop. `restart:` governs post-success exits only.
+              monitored.remove(k);
+              live.put(
+                k,
+                FgServiceStatus.of(
+                  service, FgVmId.of(id, service), FgVmState.failed, -1).withError(e.getMessage()
+                )
+              );
+            }
+          }
         } finally {
-          release(id, service);
+          releaseAll(id, order);
         }
-      }
-    });
+      });
+    } catch (RuntimeException e) {
+      releaseAll(id, order);
+      throw e;
+    }
     return status(id);
   }
 
   public FgStackStatus stop(String id) {
+    FgValid.requireStackId(id);
     var stack = load(id);
-    for (var service : FgStackPlan.stopOrder(stack)) {
-      if (!claim(id, service)) {
-        throw new FgBusyException(id, service);
-      }
-    }
-    for (var service : FgStackPlan.stopOrder(stack)) {
-      var k = key(id, service);
-      try {
+    var order = FgStackPlan.stopOrder(stack);
+    claimAll(id, order);
+    try {
+      for (var service : order) {
+        var k = key(id, service);
         var mon = monitored.get(k);
         if (mon != null) {
           mon.desired = false;
         }
         FgVmSvc.stop(toVm(stack, service));
         live.remove(k);
-      } finally {
-        release(id, service);
       }
+    } finally {
+      releaseAll(id, order);
     }
     return status(id);
   }
@@ -250,26 +277,35 @@ public final class FgStackSvc implements AutoCloseable {
    * fully stopped.
    */
   public FgStackStatus update(String id) {
+    FgValid.requireStackId(id);
     var stack = load(id);
-    for (var service : stack.serviceNames()) {
-      if (!claim(id, service)) {
-        throw new FgBusyException(id, service);
+    var services = stack.serviceNames();
+    claimAll(id, services);
+    try {
+      for (var service : services) {
+        if (FgProc.pidOf(FgVmId.of(id, service)) > 0) {
+          throw new FgConflictException(
+            "Stack service is running: " + id + "/" + service,
+            RvValidation.of("ff.stack.running").withName("status").withParam("0", service)
+          );
+        }
       }
-    }
-    for (var service : stack.serviceNames()) {
-      try {
+      for (var service : services) {
+        live.remove(key(id, service));
+      }
+      for (var service : services) {
         var dir = serviceDir(id, service);
         FgProc.rmTree(FgVmSvc.rootfsOf(dir));
-        FgIo.delete(FgVmSvc.imageOf(dir), e -> {
-        });
-      } finally {
-        release(id, service);
+        FgIo.delete(FgVmSvc.imageOf(dir));
       }
+    } finally {
+      releaseAll(id, services);
     }
     return status(id);
   }
 
   public void delete(String id) {
+    FgValid.requireStackId(id);
     if (!claim(id, id)) {
       throw new FgBusyException(id, id);
     }
@@ -287,6 +323,7 @@ public final class FgStackSvc implements AutoCloseable {
   /* ----- status / logs ------------------------------------------------ */
 
   public FgStackStatus status(String id) {
+    FgValid.requireStackId(id);
     var stack = load(id);
     var st = FgStackStatus.of(id);
     int running = 0;
@@ -327,6 +364,7 @@ public final class FgStackSvc implements AutoCloseable {
   }
 
   public Map<String, String> logs(String id) {
+    FgValid.requireStackId(id);
     var stack = load(id);
     var out = new LinkedHashMap<String, String>();
     for (var service : stack.serviceNames()) {
@@ -336,12 +374,16 @@ public final class FgStackSvc implements AutoCloseable {
   }
 
   public void logsDelete(String id, String service) {
+    FgValid.requireStackId(id);
+    FgValid.requireServiceName(service);
     FgVmSvc.logsDelete(serviceDir(id, service));
   }
 
   /* ----- stack -> VM mapping ----------------------------------------- */
 
   public FgVm toVm(FgStack stack, String service) {
+    FgValid.requireStackId(stack == null ? null : stack.id);
+    FgValid.requireServiceName(service);
     var svc = stack.services.get(service);
     if (svc == null) {
       throw new IllegalArgumentException("No such service: " + service);
@@ -394,7 +436,7 @@ public final class FgStackSvc implements AutoCloseable {
       return;
     }
     for (var d : dirs) {
-      if (!stackJson(d.getName()).isFile()) {
+      if (!FgValid.validStackId(d.getName()) || !stackJson(d.getName()).isFile()) {
         continue;
       }
       try {

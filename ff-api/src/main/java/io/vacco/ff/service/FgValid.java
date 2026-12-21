@@ -24,6 +24,7 @@ import java.util.regex.Pattern;
 public class FgValid {
 
   public static final Pattern STACK_ID = Pattern.compile("[A-Za-z0-9-]+");
+  public static final Pattern SERVICE_NAME = Pattern.compile("[A-Za-z0-9-]+");
   private static final Pattern ENV_KEY = Pattern.compile("[A-Za-z_][A-Za-z0-9_]*");
   private static final Pattern EXPOSED_PORT = Pattern.compile("\\d+/(tcp|udp)");
   private static final List<String> RESTART = List.of("always", "unless-stopped", "on-failure", "no");
@@ -34,6 +35,59 @@ public class FgValid {
       v.withParam(String.valueOf(i), args[i] == null ? "" : String.valueOf(args[i]));
     }
     return v;
+  }
+
+  public static boolean validStackId(String id) {
+    return id != null && !id.isBlank() && STACK_ID.matcher(id).matches();
+  }
+
+  public static boolean validServiceName(String name) {
+    return name != null && !name.isBlank() && SERVICE_NAME.matcher(name).matches();
+  }
+
+  public static void requireStackId(String id) {
+    if (!validStackId(id)) {
+      throw new FgValidationException(
+        "Invalid stack id",
+        rv("ff.stack.invalidId", "id", String.valueOf(id))
+      );
+    }
+  }
+
+  public static void requireServiceName(String name) {
+    if (!validServiceName(name)) {
+      throw new FgValidationException(
+        "Invalid service name",
+        rv("ff.stack.service.invalidName", "services", String.valueOf(name))
+      );
+    }
+  }
+
+  public static void requireStackIdentifiers(String id, FgStack stack) {
+    var out = new ArrayList<RvValidation>();
+    if (!validStackId(id)) {
+      out.add(rv("ff.stack.invalidId", "id", String.valueOf(id)));
+    }
+    if (stack == null) {
+      out.add(rv("ff.stack.missing", "stack"));
+    } else {
+      if (!validStackId(stack.id) || (id != null && !id.equals(stack.id))) {
+        out.add(rv("ff.stack.invalidId", "id", String.valueOf(stack.id)));
+      }
+      if (stack.services != null) {
+        for (var service : stack.services.keySet()) {
+          if (!validServiceName(service)) {
+            out.add(rv("ff.stack.service.invalidName", "services", String.valueOf(service)));
+          }
+        }
+      }
+    }
+    if (!out.isEmpty()) {
+      throw new FgValidationException(
+        "Invalid stack definition: " + out.size() + " error(s)",
+        out.toArray(RvValidation[]::new)
+      );
+    }
   }
 
   private static boolean validImageRef(String image) {
@@ -128,6 +182,10 @@ public class FgValid {
   /* ----- services ----------------------------------------------------- */
 
   public static void validateService(String svcName, FgService svc, List<RvValidation> out) {
+    if (!validServiceName(svcName)) {
+      out.add(rv("ff.stack.service.invalidName", "services", String.valueOf(svcName)));
+      return;
+    }
     var path = "services." + svcName;
     if (svc == null) {
       out.add(rv("ff.stack.service.missing", path, svcName));

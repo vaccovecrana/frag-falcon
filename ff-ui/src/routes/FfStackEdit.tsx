@@ -8,6 +8,7 @@ import {messageOf, unwrap} from "@ui/api"
 import FfServiceCard from "@ui/components/FfServiceCard"
 
 const ID_PATTERN = /^[A-Za-z0-9-]+$/
+const SERVICE_NAME_PATTERN = /^[A-Za-z0-9-]+$/
 
 /**
  * UI-only service entry: a stable key decoupled from the service name so that
@@ -170,11 +171,21 @@ const FfStackEdit = (props: RoutableProps & { stackId?: string }) => {
       setFormError("Add at least one service before saving.")
       return
     }
+    const seenNames = new Set<string>()
     for (const e of entries) {
       if (!e.name.trim()) {
         setFormError("Service names cannot be empty.")
         return
       }
+      if (!SERVICE_NAME_PATTERN.test(e.name)) {
+        setFormError(`Invalid service name [${e.name}]: letters, numbers and dash only.`)
+        return
+      }
+      if (seenNames.has(e.name)) {
+        setFormError(`Duplicate service name [${e.name}].`)
+        return
+      }
+      seenNames.add(e.name)
       if (!e.service.image?.trim()) {
         setFormError(`Service [${e.name}] needs an image.`)
         return

@@ -6,6 +6,7 @@ import io.vacco.ff.schema.FgStack;
 import io.vacco.ff.schema.FgStackRef;
 import io.vacco.ff.schema.FgStackStatus;
 import io.vacco.ff.schema.FgVm;
+import io.vacco.ff.service.FgConflictException;
 import io.vacco.ff.service.FgStackSvc;
 import io.vacco.ff.service.FgValidationException;
 import io.vacco.ff.util.FgIo;
@@ -50,7 +51,8 @@ public class FgApiHdl {
         body.withValidations(ve.validations);
       }
       body.withError(e);
-      var status = e instanceof FgStackSvc.FgBusyException ? Response.Status.CONFLICT : errorStatus;
+      var status = e instanceof FgStackSvc.FgBusyException || e instanceof FgConflictException
+        ? Response.Status.CONFLICT : errorStatus;
       return new RvResponse<R>().withStatus(status).withBody(body);
     }
   }

@@ -1,6 +1,8 @@
 package io.vacco.ff.oci;
 
 import io.vacco.ff.util.FgIo;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 import java.io.File;
 import java.util.Locale;
@@ -22,6 +24,8 @@ import java.util.function.Supplier;
 public class FgOciStore {
 
   public static final String pBlobs = "blobs", pTmp = "tmp";
+
+  private static final Logger log = LoggerFactory.getLogger(FgOciStore.class);
 
   private final File cacheRoot;
   private final File workRoot;
@@ -129,8 +133,7 @@ public class FgOciStore {
     var entries = base.listFiles();
     if (entries != null) {
       for (var e : entries) {
-        FgIo.delete(e, err -> {
-        });
+        FgIo.delete(e, err -> log.warn("Unable to delete OCI temp entry [{}]", e, err));
       }
     }
   }

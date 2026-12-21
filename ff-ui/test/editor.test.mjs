@@ -30,6 +30,72 @@ test("blocks saving an invalid stack id and shows a validation error", async () 
   assert.ok(page.url().includes("/stack/new"), "should not navigate on invalid id")
 })
 
+test("blocks saving invalid service names client-side", async () => {
+  if (!page) return
+  await goto(page, "/stack/new")
+  await page.evaluate(() => {
+    const id = document.querySelector('input[placeholder="my-stack"]')
+    const set = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value").set
+    set.call(id, "bad-svc-check")
+    id.dispatchEvent(new Event("input", {bubbles: true}))
+    const name = document.querySelector(".ff-service-name")
+    set.call(name, "../escape")
+    name.dispatchEvent(new Event("input", {bubbles: true}))
+  })
+  await new Promise((r) => setTimeout(r, 200))
+  await page.evaluate(() =>
+    [...document.querySelectorAll("button")].find((b) => b.textContent.trim() === "Save").click())
+  await page.waitForSelector(".ff-error", {timeout: 5000})
+  assert.match(await text(page, ".ff-error"), /Invalid service name/)
+  assert.ok(page.url().includes("/stack/new"), "should not navigate on invalid service name")
+})
+
+test("blocks saving duplicate service names before save", async () => {
+  if (!page) return
+  await goto(page, "/stack/new")
+  await page.evaluate(() => {
+    const id = document.querySelector('input[placeholder="my-stack"]')
+    const set = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value").set
+    set.call(id, "dup-svc-check")
+    id.dispatchEvent(new Event("input", {bubbles: true}))
+    const add = [...document.querySelectorAll("button")].find((b) => b.textContent.trim() === "+ Add service")
+    add.click()
+  })
+  await new Promise((r) => setTimeout(r, 200))
+  await page.evaluate(() => {
+    const names = document.querySelectorAll(".ff-service-name")
+    const set = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value").set
+    set.call(names[1], "app")
+    names[1].dispatchEvent(new Event("input", {bubbles: true}))
+  })
+  await new Promise((r) => setTimeout(r, 200))
+  await page.evaluate(() =>
+    [...document.querySelectorAll("button")].find((b) => b.textContent.trim() === "Save").click())
+  await page.waitForSelector(".ff-error", {timeout: 5000})
+  assert.match(await text(page, ".ff-error"), /Duplicate service name/)
+  assert.ok(page.url().includes("/stack/new"), "should not navigate on duplicate service name")
+})
+
+test("blocks saving an empty service name", async () => {
+  if (!page) return
+  await goto(page, "/stack/new")
+  await page.evaluate(() => {
+    const id = document.querySelector('input[placeholder="my-stack"]')
+    const set = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value").set
+    set.call(id, "empty-svc-check")
+    id.dispatchEvent(new Event("input", {bubbles: true}))
+    const name = document.querySelector(".ff-service-name")
+    set.call(name, "   ")
+    name.dispatchEvent(new Event("input", {bubbles: true}))
+  })
+  await new Promise((r) => setTimeout(r, 200))
+  await page.evaluate(() =>
+    [...document.querySelectorAll("button")].find((b) => b.textContent.trim() === "Save").click())
+  await page.waitForSelector(".ff-error", {timeout: 5000})
+  assert.match(await text(page, ".ff-error"), /cannot be empty/)
+  assert.ok(page.url().includes("/stack/new"), "should not navigate on empty service name")
+})
+
 test("surfaces a backend rejection as an error toast", async () => {
   if (!page) return
   await goto(page, "/stack/new")

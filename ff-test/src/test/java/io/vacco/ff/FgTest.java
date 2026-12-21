@@ -3,14 +3,21 @@ package io.vacco.ff;
 import io.vacco.ff.net.FgProc;
 import io.vacco.ff.oci.FgDockerIo;
 import io.vacco.ff.oci.FgOciStore;
+import io.vacco.ff.schema.FgService;
+import io.vacco.ff.schema.FgServiceStatus;
+import io.vacco.ff.schema.FgStack;
+import io.vacco.ff.service.FgStackSvc;
 import io.vacco.shax.logging.ShOption;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.io.File;
 import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 
 public class FgTest {
 
@@ -216,6 +223,62 @@ public class FgTest {
     } catch (Exception ignored) {
     }
     return false;
+  }
+
+  public static FgStack stack(String id, String... serviceNames) {
+    var stack = new FgStack().id(id);
+    for (var name : serviceNames) {
+      var svc = new FgService();
+      svc.image = "docker.io/library/alpine:latest";
+      svc.restart = "no";
+      stack.services.put(name, svc);
+    }
+    return stack;
+  }
+
+  @SuppressWarnings("unchecked")
+  public static Set<String> activeKeys(FgStackSvc svc) {
+    try {
+      var f = FgStackSvc.class.getDeclaredField("active");
+      f.setAccessible(true);
+      return (Set<String>) f.get(svc);
+    } catch (ReflectiveOperationException e) {
+      throw new IllegalStateException("unable to inspect active claims", e);
+    }
+  }
+
+  @SuppressWarnings("unchecked")
+  public static Map<String, FgServiceStatus> liveStates(FgStackSvc svc) {
+    try {
+      var f = FgStackSvc.class.getDeclaredField("live");
+      f.setAccessible(true);
+      return (Map<String, FgServiceStatus>) f.get(svc);
+    } catch (ReflectiveOperationException e) {
+      throw new IllegalStateException("unable to inspect live states", e);
+    }
+  }
+
+  public static Process fakeRunningVm(String vmId) throws Exception {
+    var dir = freshDir("fake-vm-" + vmId);
+    var sleep = Files.isExecutable(Path.of("/bin/sleep")) ? Path.of("/bin/sleep") : Path.of("/usr/bin/sleep");
+    if (!Files.isExecutable(sleep)) {
+      throw new IllegalStateException("sleep binary not available");
+    }
+    var exe = dir.toPath().resolve(vmId);
+    Files.copy(sleep, exe);
+    if (!exe.toFile().setExecutable(true)) {
+      throw new IllegalStateException("unable to make fake VM executable: " + exe);
+    }
+    var p = new ProcessBuilder(exe.toString(), "60").redirectErrorStream(true).start();
+    var deadline = System.currentTimeMillis() + 2000;
+    while (FgProc.pidOf(vmId) <= 0) {
+      if (System.currentTimeMillis() >= deadline) {
+        p.destroyForcibly();
+        throw new IllegalStateException("fake VM process did not appear: " + vmId);
+      }
+      Thread.sleep(25);
+    }
+    return p;
   }
 
   public static File freshDir(String name) throws Exception {

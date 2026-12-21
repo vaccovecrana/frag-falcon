@@ -10,6 +10,7 @@ import java.net.*;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.FileVisitResult;
 import java.nio.file.Files;
+import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.nio.file.SimpleFileVisitor;
 import java.nio.file.attribute.BasicFileAttributes;
@@ -25,12 +26,19 @@ public class FgIo {
     }
   }
 
+  public static void delete(File f) {
+    delete(f, e -> {
+      throw new IllegalStateException(format("Unable to delete [%s]", f), e);
+    });
+  }
+
   public static void delete(File f, Consumer<Exception> onError) {
-    if (!f.exists()) {
+    var path = f.toPath();
+    if (!f.exists() && !Files.exists(path, LinkOption.NOFOLLOW_LINKS)) {
       return;
     }
     try {
-      Files.walkFileTree(f.toPath(), new SimpleFileVisitor<>() {
+      Files.walkFileTree(path, new SimpleFileVisitor<>() {
         @Override
         public FileVisitResult visitFile(Path file, BasicFileAttributes attrs) throws IOException {
           Files.deleteIfExists(file);
@@ -38,16 +46,16 @@ public class FgIo {
         }
 
         @Override
-        public FileVisitResult visitFileFailed(Path file, IOException exc) {
-          return FileVisitResult.CONTINUE;
+        public FileVisitResult visitFileFailed(Path file, IOException exc) throws IOException {
+          throw exc;
         }
 
         @Override
-        public FileVisitResult postVisitDirectory(Path dir, IOException exc) {
-          try {
-            Files.deleteIfExists(dir);
-          } catch (IOException ignored) {
+        public FileVisitResult postVisitDirectory(Path dir, IOException exc) throws IOException {
+          if (exc != null) {
+            throw exc;
           }
+          Files.deleteIfExists(dir);
           return FileVisitResult.CONTINUE;
         }
       });
