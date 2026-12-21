@@ -671,6 +671,9 @@ cp target/release/libkrun_init.so.0.1.0 \
    /path/to/frag-falcon/ff-jni/src/main/resources/io/vacco/ff/libkrun_init.so
 cp include/libkrun.h /path/to/frag-falcon/ff-jni/src/vmm/include/libkrun.h
 cp include/libkrun_init.h /path/to/frag-falcon/ff-jni/src/vmm/include/libkrun_init.h
+# libkrun_init's SONAME is libkrun_init.so.0; keep its symlink beside it
+ln -sfn libkrun_init.so \
+   /path/to/frag-falcon/ff-jni/src/main/resources/io/vacco/ff/libkrun_init.so.0
 ```
 
 **Workaround without this patch.** Advertise DHCP option 26 = 1500 on the
