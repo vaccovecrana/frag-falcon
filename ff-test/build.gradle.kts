@@ -18,7 +18,8 @@ tasks.withType<Test> {
       for (c in listOf(
         "FgVmBootTest", "FgNetBootTest", "FgVmLifecycleTest", "FgStackRestTest",
         "FgStackRestartTest", "FgStackReAdoptTest", "FgCowsayBootTest", "FgLogFlushTest",
-        "FgImageExpandTest", "FgOciCachedRecoveryTest", "FgTapLifecycleTest"
+        "FgImageExpandTest", "FgOciCachedRecoveryTest", "FgTapLifecycleTest",
+        "FgVmTapRollbackTest"
       )) {
         excludeTestsMatching("io.vacco.ff.$c")
       }

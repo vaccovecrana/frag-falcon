@@ -48,6 +48,21 @@ public class FgStackRestTest {
       HttpResponse.BodyHandlers.ofString());
   }
 
+  private static void awaitApi(String base) throws Exception {
+    var deadline = System.currentTimeMillis() + 2000;
+    while (true) {
+      try {
+        get(base + "/api/v1/stack");
+        return;
+      } catch (java.net.ConnectException e) {
+        if (System.currentTimeMillis() >= deadline) {
+          throw e;
+        }
+        Thread.sleep(25);
+      }
+    }
+  }
+
   static {
     it("manages a stack end-to-end over REST", () -> {
       if (!FgTest.hasNetCap()) {
@@ -60,6 +75,7 @@ public class FgStackRestTest {
       var stackId = "m5brest";
 
       try (svc; var _ = new FgApi(svc, G, "127.0.0.1", URI.create(base).getPort())) {
+        awaitApi(base);
         var stack = new FgStack().id(stackId).bridge(BRIDGE);
         var s = new FgService();
         s.image = "docker.io/library/alpine:latest";

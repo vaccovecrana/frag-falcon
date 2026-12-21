@@ -238,6 +238,14 @@ environment-based fallback. `FgProc.pidOf` still filters zombie entries
 defensively (reads `/proc/<pid>/stat`), so a transient zombie of *any* origin
 is not mistaken for a running VM.
 
+`FgVmSvc.start` waits a bounded 2 s (50 ms poll) for discovery and throws an
+actionable `IllegalStateException` naming the VM id and log path on timeout (it
+never returns `-1` as an apparent pid). If TAP setup, `spawn`, or discovery
+fails, `start` rolls back the TAP it attempted to create; a rollback failure is
+attached as a suppressed exception so the primary error is preserved.
+`FgStackSvc.start` records the failure in its per-service live state as
+`failed` with the error message and releases its claims.
+
 ---
 
 ## 10. Not intended to be a public service

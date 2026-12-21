@@ -23,7 +23,9 @@ import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.List;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.locks.ReentrantLock;
 
 import static io.vacco.shax.logging.ShArgument.kv;
@@ -198,6 +200,52 @@ public class FgVmSvc {
    *
    * @return the launcher pid
    */
+  interface FgStartOps {
+    int spawn(String vmid, List<String> args, Path log);
+
+    int pidOf(String vmid);
+
+    void tapUp(String tapName, String bridge);
+
+    void tapDown(String tapName);
+
+    long timeoutMs();
+
+    long pollMs();
+  }
+
+  private static final FgStartOps START_OPS = new FgStartOps() {
+    @Override
+    public int spawn(String vmid, List<String> args, Path log) {
+      return FgProc.spawn(vmid, args, log);
+    }
+
+    @Override
+    public int pidOf(String vmid) {
+      return FgProc.pidOf(vmid);
+    }
+
+    @Override
+    public void tapUp(String tapName, String bridge) {
+      FgTap.up(tapName, bridge);
+    }
+
+    @Override
+    public void tapDown(String tapName) {
+      FgTap.down(tapName);
+    }
+
+    @Override
+    public long timeoutMs() {
+      return SPAWN_DISCOVERY_TIMEOUT_MS;
+    }
+
+    @Override
+    public long pollMs() {
+      return SPAWN_DISCOVERY_POLL_MS;
+    }
+  };
+
   public static int start(FgVm vm, File vmRoot, FgOciStore store, FgOciProgress progress) {
     var vmid = vm.tag.id;
     var running = FgProc.pidOf(vmid);
@@ -207,14 +255,33 @@ public class FgVmSvc {
     FgIo.mkDirs(vmRoot);
     provision(vm, vmRoot, store, progress);
     validateWorkingDir(vm, vmRoot);
-    if (vm.network != null && vm.network.tapName != null) {
-      FgTap.up(vm.network.tapName, vm.network.brIf);
+    return launch(vm, vmRoot, START_OPS);
+  }
+
+  static int launch(FgVm vm, File vmRoot, FgStartOps ops) {
+    var vmid = vm.tag.id;
+    var tapName = vm.network == null ? null : vm.network.tapName;
+    try {
+      if (tapName != null) {
+        ops.tapUp(tapName, vm.network.brIf);
+      }
+      var rc = ops.spawn(vmid, FgVmLaunch.args(vm, vmRoot), logOf(vmRoot).toPath());
+      if (rc != 0) {
+        throw new IllegalStateException(
+          "failed to spawn launcher for " + vmid + " (spawn returned " + rc + ")"
+        );
+      }
+      return awaitPid(vmid, vmRoot, ops);
+    } catch (RuntimeException e) {
+      if (tapName != null) {
+        try {
+          ops.tapDown(tapName);
+        } catch (Exception cleanup) {
+          e.addSuppressed(cleanup);
+        }
+      }
+      throw e;
     }
-    var rc = FgProc.spawn(vmid, FgVmLaunch.args(vm, vmRoot), logOf(vmRoot).toPath());
-    if (rc != 0) {
-      throw new IllegalStateException("failed to spawn launcher for " + vmid);
-    }
-    return awaitPid(vmid);
   }
 
   private static void provision(FgVm vm, File vmRoot, FgOciStore store, FgOciProgress progress) {
@@ -241,24 +308,31 @@ public class FgVmSvc {
    * Waits for the reparented launcher to publish its process name so {@link FgProc#pidOf}
    * can discover it. The launcher double-forks and only sets {@code /proc/<pid>/comm}
    * after entering its namespaces and log ring, so discovery is not instantaneous.
-   *
-   * @return the launcher pid, or -1 if it is not found within the timeout
    */
-  private static int awaitPid(String vmid) {
-    var deadline = System.currentTimeMillis() + SPAWN_DISCOVERY_TIMEOUT_MS;
-    int pid;
-    while ((pid = FgProc.pidOf(vmid)) <= 0) {
-      if (System.currentTimeMillis() >= deadline) {
-        return -1;
+  private static int awaitPid(String vmid, File vmRoot, FgStartOps ops) {
+    var timeoutMs = ops.timeoutMs();
+    var pollMs = ops.pollMs();
+    var deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(timeoutMs);
+    while (true) {
+      var pid = ops.pidOf(vmid);
+      if (pid > 0) {
+        return pid;
+      }
+      if (System.nanoTime() >= deadline) {
+        throw new IllegalStateException(
+          "launcher for VM [" + vmid + "] did not publish its process name within " + timeoutMs
+            + " ms; check launcher log [" + logOf(vmRoot) + "] for startup errors"
+        );
       }
       try {
-        Thread.sleep(SPAWN_DISCOVERY_POLL_MS);
+        Thread.sleep(pollMs);
       } catch (InterruptedException e) {
         Thread.currentThread().interrupt();
-        return FgProc.pidOf(vmid);
+        throw new IllegalStateException(
+          "interrupted while waiting for launcher of VM [" + vmid + "] to appear", e
+        );
       }
     }
-    return pid;
   }
 
   /**

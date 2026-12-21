@@ -91,6 +91,10 @@ GET    /api/v1/host             hypervisor host name (browser tab title)
 - **restart**: `always | unless-stopped | on-failure | no` (default
   `unless-stopped`). `on-failure` is treated as `always` — the supervisor has no
   exit code, only process liveness.
+- **Start failure and rollback**: if the launcher cannot be spawned or does
+  not publish its process name before discovery times out, start throws an
+  actionable error naming the VM and log path, removes any TAP it created for
+  the attempt, and records the service as `failed` with the error message.
 - **Corrupt stack definitions**: a malformed, unreadable, or invalid
   `stack.json` is isolated per stack. `GET /api/v1/stack` still returns HTTP 200
   and reports that stack with `state: failed` and an `error` message while

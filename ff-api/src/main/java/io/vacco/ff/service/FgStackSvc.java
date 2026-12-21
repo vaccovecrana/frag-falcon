@@ -272,11 +272,12 @@ public final class FgStackSvc implements AutoCloseable {
               // crash to be restarted: stop monitoring so the supervisor does not
               // retry it in a loop. `restart:` governs post-success exits only.
               monitored.remove(k);
+              var reason = e.getMessage();
               live.put(
                 k,
                 FgServiceStatus.of(
-                  service, FgVmId.of(id, service), FgVmState.failed, -1).withError(e.getMessage()
-                )
+                  service, FgVmId.of(id, service), FgVmState.failed, -1
+                ).withError(reason == null || reason.isBlank() ? e.getClass().getSimpleName() : reason)
               );
             }
           }
