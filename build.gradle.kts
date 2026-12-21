@@ -4,7 +4,7 @@ subprojects {
   apply(plugin = "io.vacco.oss.gitflow")
 
   group = "io.vacco.ff"
-  version = "1.1.0"
+  version = "1.1.1"
 
   configure<io.vacco.oss.gitflow.GsPluginProfileExtension> {
     orgConfigUrl("https://raw.githubusercontent.com/vaccovecrana/org-config/refs/heads/main/vacco-oss-java-25.json")
