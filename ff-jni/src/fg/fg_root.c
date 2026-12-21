@@ -68,6 +68,9 @@ int fg_mkdir_in_root(int root_fd, const char *rel, int mode) {
         close(existing);
         return 0;
     }
+    if (existing != -ENOENT) {
+        return existing;
+    }
 
     char parent[4096];
     char leaf[512];
@@ -83,11 +86,20 @@ int fg_mkdir_in_root(int root_fd, const char *rel, int mode) {
     }
     int mk = mkdirat(parent_fd, leaf, mode);
     int saved = errno;
-    close(parent_fd);
-    if (mk != 0 && saved != EEXIST) {
+    if (mk == 0) {
+        return close(parent_fd) == 0 ? 0 : -errno;
+    }
+    if (saved != EEXIST) {
+        close(parent_fd);
         return -saved;
     }
-    return 0;
+    int after = fg_open_in_root(root_fd, rel, O_PATH | O_DIRECTORY | O_NOFOLLOW, 0);
+    int close_rc = close(parent_fd) == 0 ? 0 : -errno;
+    if (after >= 0) {
+        close(after);
+        return close_rc;
+    }
+    return after;
 }
 
 char *fg_realpath_in_root(int root_fd, const char *rel) {

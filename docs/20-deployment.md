@@ -138,6 +138,12 @@ cannot reliably read or write host data. This is common when migrating existing
 state from Docker or Podman, where host directories are often owned by `root` or
 another host user.
 
+OCI extraction itself is host-side and unprivileged: extracted image files are
+owned by the service user and appear as guest root (`0:0`), regardless of the
+image tar's declared owners. Images that need writable non-root paths must
+`chown` them at runtime (guest `chown` is mapped into the namespace) or use a
+volume with the mapped host ownership above.
+
 Guest `chown` operations can also create rootfs entries owned by mapped host
 subuids. During image updates and stack deletion, `flc` removes these trees
 through the launcher's `--rm-tree` utility, which enters the same user-namespace

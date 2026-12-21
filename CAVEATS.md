@@ -360,6 +360,11 @@ on the tar structure itself:
   rejected.
 - Device/FIFO entries are skipped (no `mknod`); any declared data bytes for
   skipped or whiteout entries are still consumed to keep the stream aligned.
+- Directory entries require an existing directory or create one; a
+  directory-over-file/symlink collision fails with `ENOTDIR` instead of
+  treating `EEXIST` as success. File/symlink/hardlink entries replace existing
+  non-directory entries after a checked `unlinkat` (only `ENOENT` is ignored),
+  and directory collisions fail with `EISDIR`/the underlying error.
 - Whiteout and opaque-directory cleanup removes entries through
   fd-relative, no-follow operations with dynamically grown entry lists (no
   fixed 4096-entry cap), checks allocation/read/unlink errors, treats only
@@ -448,14 +453,27 @@ The guest's rootfs is a host directory shared over virtiofs. Guests can write it
 upgraded (`update` re-extracts). Only explicitly mounted volumes are durable.
 Treat image-relative state as "eventually ephemeral".
 
-Two consequences drove the model:
+The model has three consequences:
 
 - **Read-only files.** The launcher is unprivileged, so guest-root writes are
   checked against the service user's host DAC; files an image ships `0444`
   (e.g. `/etc/resolv.conf`) could not be overwritten. The extractor now adds
   owner bits (`S_IWUSR` on files, `S_IRWXU` on dirs) so containers can rewrite
-  read-only files and initialize system paths at boot. Ownership and group/other
-  bits are unchanged.
+  read-only files and initialize system paths at boot. Group/other mode bits
+  are unchanged.
+- **Rootless ownership policy.** Host-side OCI extraction runs in the
+  unprivileged hypervisor JVM without `CAP_CHOWN`. In that rootless path the
+  extractor deliberately does **not** attempt `fchown`: every extracted file,
+  directory and symlink is owned by the service user's UID/GID, which maps to
+  guest `0:0` (guest root). Image-declared tar UID/GID ownership is therefore
+  not preserved; images that expect pre-owned non-root paths must `chown` them
+  at runtime (the launcher's user namespace maps guest UIDs/GIDs via
+  `/etc/subuid`/`/etc/subgid`, so guest-root runtime `chown` works) or use
+  volume ownership mapping (see `docs/20-deployment.md`). When the extractor
+  runs as root (for example a privileged test), it preserves tar-declared
+  ownership with checked `fchown`/`fchownat` calls and fails extraction on
+  error. Hardlinks share their target inode's ownership; all `fchmod`/
+  `fchown`/`unlinkat` errors are checked and fail extraction.
 - **Persistence threat model.** A guest can plant setuid binaries, device nodes
   (via `mknod`) and executables in the shared dir; because the virtiofs
   passthrough runs as the service user, host-side processes touching that dir

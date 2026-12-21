@@ -21,9 +21,11 @@ VPN.
   with `openat2(RESOLVE_IN_ROOT)`-style operations, so a malicious layer cannot
   escape the target directory via symlinks or `..` traversal. Tar headers are
   checksum-validated, truncated archives and malformed PAX/extended headers are
-  rejected, declared sizes are bounded and checked for overflow, and
-  whiteout/opaque removal checks allocation/read/unlink failures with a bounded
-  recursion depth.
+  rejected, declared sizes are bounded and checked for overflow, directory/
+  file/symlink type collisions fail fast, and whiteout/opaque removal checks
+  allocation/read/unlink failures with a bounded recursion depth. Rootless
+  extraction maps ownership to the service user (guest root) rather than
+  silently ignoring failed chowns; see [CAVEATS §15](https://github.com/vaccovecrana/frag-falcon/blob/main/CAVEATS.md).
 - **Bounded layer expansion.** Gzip layer expansion is capped per image by
   explicit limits (`FgOciLimits`: 128 layers, 4 GiB per expanded layer, 16 GiB
   cumulative expanded bytes, 100:1 compression ratio by default), with

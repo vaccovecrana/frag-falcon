@@ -71,6 +71,56 @@ public class FgExtractRemovalTest {
       assertEquals("v", java.nio.file.Files.readString(new File(root, "ok").toPath()));
     });
 
+    it("fails when a whiteout parent is a symlink", () -> {
+      var root = freshRoot();
+      var tar = new File(FgTest.WORK, "whiteout-symlink-parent.tar");
+      writeTar(tar,
+        symlink("link", "/tmp"),
+        new NamedRaw("link/.wh.victim", '0', new byte[0]));
+      assertExtractFails(root, tar);
+    });
+
+    it("removes a symlink whiteout target without following it", () -> {
+      var root = freshRoot();
+      var tar = new File(FgTest.WORK, "whiteout-symlink-target.tar");
+      writeTar(tar,
+        dir("d"),
+        symlink("d/victim", "/etc/passwd"),
+        new NamedRaw("d/.wh.victim", '0', new byte[0]),
+        file("ok", "v"));
+      FgRoot.extractTar(root, tar);
+      assertFalse(java.nio.file.Files.exists(new File(root, "d/victim").toPath(), java.nio.file.LinkOption.NOFOLLOW_LINKS));
+      assertEquals("v", java.nio.file.Files.readString(new File(root, "ok").toPath()));
+    });
+
+    it("fails when whiteout removal exceeds the recursive removal depth", () -> {
+      var root = freshRoot();
+      var tar = new File(FgTest.WORK, "whiteout-too-deep.tar");
+      var entries = new java.util.ArrayList<Object>();
+      var path = new StringBuilder();
+      for (int i = 0; i < 270; i++) {
+        if (i > 0) {
+          path.append('/');
+        }
+        path.append("d").append(i);
+        entries.add(gnuLong('L', path.toString()));
+        entries.add(dir(path.toString()));
+      }
+      entries.add(new NamedRaw(".wh.d0", '0', new byte[0]));
+      writeTar(tar, entries.toArray());
+      assertExtractFails(-36, root, tar);
+    });
+
+    it("fails when a whiteout target leaf exceeds NAME_MAX", () -> {
+      var root = freshRoot();
+      var tar = new File(FgTest.WORK, "whiteout-leaf-too-long.tar");
+      var target = "a".repeat(300);
+      writeTar(tar,
+        gnuLong('L', ".wh." + target),
+        new NamedRaw("placeholder", '0', new byte[0]));
+      assertExtractFails(-36, root, tar);
+    });
+
     it("bounds recursive removal depth", () -> {
       var root = freshRoot();
       var tar = new File(FgTest.WORK, "opaque-too-deep.tar");

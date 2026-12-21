@@ -30,7 +30,7 @@ static int open_parent(int root_fd, const char *path, char *leaf, size_t llen) {
     return fg_open_in_root(root_fd, parent[0] ? parent : ".", O_PATH | O_DIRECTORY, 0);
 }
 
-static int make_dir(int root_fd, const char *path, int mode, int uid, int gid) {
+static int make_dir(int root_fd, const char *path, int mode, int uid, int gid, bool preserve_owner) {
     int rc = fg_mkdir_in_root(root_fd, path, mode);
     if (rc != 0) {
         return rc;
@@ -40,28 +40,67 @@ static int make_dir(int root_fd, const char *path, int mode, int uid, int gid) {
     if (parent_fd < 0) {
         return parent_fd;
     }
-    fchownat(parent_fd, leaf, uid, gid, AT_SYMLINK_NOFOLLOW);
-    fchmodat(parent_fd, leaf, mode & 07777, 0);
-    return close(parent_fd) == 0 ? 0 : -errno;
+    int dir_fd = openat(parent_fd, leaf, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
+    int saved = errno;
+    if (close(parent_fd) != 0 && dir_fd >= 0) {
+        close(dir_fd);
+        return -errno;
+    }
+    if (dir_fd < 0) {
+        return -saved;
+    }
+    int result = 0;
+    if (preserve_owner && fchown(dir_fd, uid, gid) != 0) {
+        result = -errno;
+    }
+    if (result == 0 && fchmod(dir_fd, mode & 07777) != 0) {
+        result = -errno;
+    }
+    if (close(dir_fd) != 0 && result == 0) {
+        result = -errno;
+    }
+    return result;
 }
 
 static int make_file(int root_fd, const char *path, int mode, int uid, int gid,
-                     int tar_fd, long long size) {
+                     bool preserve_owner, int tar_fd, long long size) {
     char leaf[FG_NAME_MAX_LEN];
     int parent_fd = open_parent(root_fd, path, leaf, sizeof(leaf));
     if (parent_fd < 0) {
         return parent_fd;
     }
-    unlinkat(parent_fd, leaf, 0);
-    int fd = openat(parent_fd, leaf, O_WRONLY | O_CREAT | O_TRUNC | O_NOFOLLOW | O_CLOEXEC,
-                    mode & 07777);
-    int saved = errno;
-    close(parent_fd);
-    if (fd < 0) {
-        return -saved;
+    int result = 0;
+    if (unlinkat(parent_fd, leaf, 0) != 0 && errno != ENOENT) {
+        result = -errno;
     }
-    fchown(fd, uid, gid);
-    fchmod(fd, mode & 07777);
+    int fd = -1;
+    if (result == 0) {
+        fd = openat(parent_fd, leaf, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC,
+                    mode & 07777);
+        if (fd < 0) {
+            result = -errno;
+        }
+    }
+    int saved_parent_close = close(parent_fd) == 0 ? 0 : -errno;
+    if (result == 0 && saved_parent_close != 0) {
+        result = saved_parent_close;
+    }
+    if (result != 0) {
+        if (fd >= 0) {
+            close(fd);
+        }
+        return result;
+    }
+    if (preserve_owner && fchown(fd, uid, gid) != 0) {
+        result = -errno;
+    }
+    if (result == 0 && fchmod(fd, mode & 07777) != 0) {
+        result = -errno;
+    }
+    if (result != 0) {
+        close(fd);
+        return result;
+    }
 
     char buf[65536];
     long long remaining = size;
@@ -94,17 +133,28 @@ static int make_file(int root_fd, const char *path, int mode, int uid, int gid,
     return close(fd) == 0 ? 0 : -errno;
 }
 
-static int make_symlink(int root_fd, const char *path, const char *target) {
+static int make_symlink(int root_fd, const char *path, const char *target,
+                        int uid, int gid, bool preserve_owner) {
     char leaf[FG_NAME_MAX_LEN];
     int parent_fd = open_parent(root_fd, path, leaf, sizeof(leaf));
     if (parent_fd < 0) {
         return parent_fd;
     }
-    unlinkat(parent_fd, leaf, 0);
-    int rc = symlinkat(target, parent_fd, leaf);
-    int saved = errno;
-    close(parent_fd);
-    return rc == 0 ? 0 : -saved;
+    int result = 0;
+    if (unlinkat(parent_fd, leaf, 0) != 0 && errno != ENOENT) {
+        result = -errno;
+    }
+    if (result == 0 && symlinkat(target, parent_fd, leaf) != 0) {
+        result = -errno;
+    }
+    if (result == 0 && preserve_owner
+        && fchownat(parent_fd, leaf, uid, gid, AT_SYMLINK_NOFOLLOW) != 0) {
+        result = -errno;
+    }
+    if (close(parent_fd) != 0 && result == 0) {
+        result = -errno;
+    }
+    return result;
 }
 
 static int make_hardlink(int root_fd, const char *path, const char *target_rel) {
@@ -118,12 +168,18 @@ static int make_hardlink(int root_fd, const char *path, const char *target_rel) 
         close(source_fd);
         return parent_fd;
     }
-    unlinkat(parent_fd, leaf, 0);
-    int rc = linkat(source_fd, "", parent_fd, leaf, AT_EMPTY_PATH);
-    int saved = errno;
-    close(parent_fd);
+    int result = 0;
+    if (unlinkat(parent_fd, leaf, 0) != 0 && errno != ENOENT) {
+        result = -errno;
+    }
+    if (result == 0 && linkat(source_fd, "", parent_fd, leaf, AT_EMPTY_PATH) != 0) {
+        result = -errno;
+    }
+    if (close(parent_fd) != 0 && result == 0) {
+        result = -errno;
+    }
     close(source_fd);
-    return rc == 0 ? 0 : -saved;
+    return result;
 }
 
 static int contains_dotdot(const char *path) {
@@ -155,6 +211,7 @@ int fg_extract_tar(int root_fd, const char *tar_path) {
     unsigned char hdr[FG_TAR_BLOCK];
     fg_tar_meta meta;
     memset(&meta, 0, sizeof(meta));
+    bool preserve_owner = geteuid() == 0;
 
     int result = 0;
     for (;;) {
@@ -394,13 +451,13 @@ int fg_extract_tar(int root_fd, const char *tar_path) {
 
         bool file_data_consumed = false;
         if (type == '5') {
-            result = make_dir(root_fd, name, mode, uid, gid);
+            result = make_dir(root_fd, name, mode, uid, gid, preserve_owner);
         } else if (type == '2') {
-            result = make_symlink(root_fd, name, link);
+            result = make_symlink(root_fd, name, link, uid, gid, preserve_owner);
         } else if (type == '1') {
             result = make_hardlink(root_fd, name, link);
         } else if (type == '0' || type == '\0' || type == '7') {
-            result = make_file(root_fd, name, mode, uid, gid, fd, entry_size);
+            result = make_file(root_fd, name, mode, uid, gid, preserve_owner, fd, entry_size);
             file_data_consumed = true;
         } else {
             /* char/block/fifo or unknown: skip (no mknod). */
