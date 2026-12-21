@@ -22,7 +22,7 @@ $(OUT)/fg_vmm: src/vmm/fg_vmm.c src/fg/fg_tap.c src/fg/fg_root.c src/fg/fg_tap.h
 	cc -Wall -O2 -pthread -Isrc/vmm/include -Isrc/fg \
 	  -o $@ src/vmm/fg_vmm.c src/fg/fg_tap.c src/fg/fg_root.c \
 	  -L$(LIBDIR) -Wl,--no-as-needed \
-	  -l:libkrun.so.2 -l:libkrun_init.so -l:libkrunfw.so.6 \
+	  -l:libkrun.so.2 -l:libkrun_init.so.0 -l:libkrunfw.so.6 \
 	  -Wl,--as-needed -rdynamic \
 	  -Wl,-rpath,$(abspath $(LIBDIR)) -Wl,-rpath,'$$ORIGIN'
 

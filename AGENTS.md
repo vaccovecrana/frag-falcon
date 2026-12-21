@@ -188,7 +188,7 @@ in M3 (the C launcher owns libkrun).
 - Logging: `io.vacco.shax:shax:2.0.18.1`; JSON: `com.google.code.gson:gson:2.11.0`.
 - FFM bindings are **not used** (retired in M3). libkrun is driven from C by the
   native launcher `ff-jni/src/vmm/fg_vmm.c`, compiled by `ff-jni/Makefile` with `cc`
-  and linked against the vendored libs via `-l:libkrun.so.2 -l:libkrun_init.so`.
+  and linked against the vendored libs via `-l:libkrun.so.2 -l:libkrun_init.so.0`.
   Host primitives (TAP/raw/proc) are exposed through the JNI shim `fg_jni.c` +
   `FgJni.java`.
 

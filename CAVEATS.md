@@ -40,7 +40,7 @@ cd ../libkrun-build
 
 # 2. Copy the rebuilt libraries and headers into this repo
 cp out/lib/x86_64-linux-gnu/libkrun_init.so.0.1.0 \
-   /path/to/frag-falcon/ff-jni/src/main/resources/io/vacco/ff/libkrun_init.so
+   /path/to/frag-falcon/ff-jni/src/main/resources/io/vacco/ff/libkrun_init.so.0
 cp out/lib/x86_64-linux-gnu/libkrun.so.2.0.0 \
    /path/to/frag-falcon/ff-jni/src/main/resources/io/vacco/ff/libkrun.so.2
 cp out/include/libkrun_init.h /path/to/frag-falcon/ff-jni/src/vmm/include/libkrun_init.h
@@ -654,7 +654,7 @@ deployment.
 **Fix.** Upstream libkrun
 [PR #1105](https://github.com/libkrun/libkrun/pull/1105) defaults the MTU to
 **1500** when option 26 is absent, while still honoring an advertised value
-clamped to `1280..=65520`. The vendored `libkrun.so.2` and `libkrun_init.so`
+clamped to `1280..=65520`. The vendored `libkrun.so.2` and `libkrun_init.so.0`
 include this patch.
 
 **Apply / rebuild / re-vendor.**
@@ -668,13 +668,14 @@ make NET=1
 cp target/release/libkrun.so.2.0.0 \
    /path/to/frag-falcon/ff-jni/src/main/resources/io/vacco/ff/libkrun.so.2
 cp target/release/libkrun_init.so.0.1.0 \
-   /path/to/frag-falcon/ff-jni/src/main/resources/io/vacco/ff/libkrun_init.so
+   /path/to/frag-falcon/ff-jni/src/main/resources/io/vacco/ff/libkrun_init.so.0
 cp include/libkrun.h /path/to/frag-falcon/ff-jni/src/vmm/include/libkrun.h
 cp include/libkrun_init.h /path/to/frag-falcon/ff-jni/src/vmm/include/libkrun_init.h
-# libkrun_init's SONAME is libkrun_init.so.0; keep its symlink beside it
-ln -sfn libkrun_init.so \
-   /path/to/frag-falcon/ff-jni/src/main/resources/io/vacco/ff/libkrun_init.so.0
 ```
+
+The bundled filename matches the library's SONAME (`libkrun_init.so.0`), so the
+flat distribution needs no symlink; `ff-jni/Makefile` links against that exact
+filename.
 
 **Workaround without this patch.** Advertise DHCP option 26 = 1500 on the
 bridge's DHCP scope (on OpenWrt/dnsmasq: `list dhcp_option '26,1500'`).

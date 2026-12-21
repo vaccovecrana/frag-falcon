@@ -11,8 +11,7 @@ frag-falcon-{{gsVersion}}/
   fg_usermap          # subuid/subgid -> user-namespace mapping helper
   fg_jni.so           # host primitives (JNI)
   libkrun.so.2
-  libkrun_init.so
-  libkrun_init.so.0       # SONAME symlink -> libkrun_init.so
+  libkrun_init.so.0
   libkrunfw.so.6
 ```
 

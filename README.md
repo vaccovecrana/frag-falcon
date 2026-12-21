@@ -28,7 +28,7 @@ frag-falcon-<version>/
   fg_vmm              # per-VM native launcher
   fg_jni.so           # host primitives (JNI)
   libkrun.so.2
-  libkrun_init.so
+  libkrun_init.so.0
   libkrunfw.so.6
 ```
 
