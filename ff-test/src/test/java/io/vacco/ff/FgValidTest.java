@@ -56,6 +56,24 @@ public class FgValidTest {
       assertTrue(keys(stack("bad id!", svc("docker.io/library/alpine:latest"))).contains("ff.stack.invalidId"));
     });
 
+    it("rejects invalid service names", () -> {
+      for (var name : List.of("../escape", "/absolute", "", "bad name", "bad/name", "..")) {
+        var s = new FgStack().id("s");
+        s.services.put(name, svc("docker.io/library/alpine:latest"));
+        var vs = FgValid.validate(s);
+        assertTrue(name, vs.stream().anyMatch(v -> v.key.equals("ff.stack.service.invalidName")));
+      }
+    });
+
+    it("accepts a valid service name and rejects invalid ones directly", () -> {
+      var out = new java.util.ArrayList<io.vacco.ronove.util.RvValidation>();
+      FgValid.validateService("web-1", svc("docker.io/library/alpine:latest"), out);
+      assertTrue(out.toString(), out.isEmpty());
+      FgValid.validateService("../pwn", svc("docker.io/library/alpine:latest"), out);
+      assertEquals(1, out.size());
+      assertEquals("ff.stack.service.invalidName", out.get(0).key);
+    });
+
     it("rejects a missing image", () -> {
       assertTrue(keys(stack("s", svc(null))).contains("ff.stack.service.image.required"));
     });

@@ -14,6 +14,10 @@ const TEMPLATES: Record<string, string> = {
   "ff.stack.services.empty": "A stack needs at least one service.",
   "ff.stack.services.cyclic": "Service dependencies form a cycle: {0}",
   "ff.stack.service.missing": "Service '{0}' is not defined correctly.",
+  "ff.stack.service.invalidName":
+    "Invalid service name '{0}'. Use letters, numbers and dashes only.",
+  "ff.stack.running":
+    "Service '{0}' is running. Stop all services before updating the stack.",
   "ff.stack.service.image.required": "Service '{0}' needs an image.",
   "ff.stack.service.image.invalid":
     "'{0}' is not a valid image reference. Include an explicit registry host, for example docker.io/library/alpine:latest.",

@@ -54,6 +54,8 @@ gradle :ff-test:test --rerun-tasks   # force re-run (boot test is not cheap)
   `--vm-dir` + `--oci-dir`, launcher caps applied), runs `npm run test:e2e`, and
   tears it down. Overrides: `FF_E2E_PORT`, `FF_E2E_VM_DIR`, `FF_E2E_OCI_DIR`,
   `FF_E2E_BRIDGE`, `SUDOPW`, `SHOW_LOG=1`, `KEEP_VM_DIR=1`.
+  **Run the UI E2E tests whenever a PR modifies UI code** (anything under
+  `ff-ui/`); UI changes must not merge without a passing E2E run.
 - **`flc` takes two required dirs**: `--vm-dir` (working set: rootfs, stacks,
   logs, `<vm-dir>/oci-tmp` extraction temp) and `--oci-dir` (the `FgOciStore`
   blob cache, may be slower storage). Both required; only `--vm-dir` needs
