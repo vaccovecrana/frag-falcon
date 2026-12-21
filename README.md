@@ -123,11 +123,16 @@ sudo bash /tmp/ff-setup.sh
 sudo systemctl enable --now flc
 ```
 
-Re-run it to upgrade; it reuses the settings from the installed unit. See
+Re-run it to upgrade; it reuses the settings from the installed unit and stages
+and renames the new binaries into place. See
 [docs/20-deployment.md](docs/20-deployment.md) for the flags and defaults.
 
-Note: VMs are **not** killed when the service stops — they are independent
-launcher processes and are re-adopted on the next start.
+Note: the unit sets `KillMode=process`, so `systemctl stop flc` /
+`systemctl restart flc` leave running VMs alive; they are independent launcher
+processes and a restarted `flc` re-adopts them. The first upgrade from an older
+unit without that setting can kill running stacks once. `systemctl kill flc` and
+host shutdown still kill VMs, and only VMs still alive at restart are re-adopted
+(see [CAVEATS §19](CAVEATS.md)).
 
 ## UI
 

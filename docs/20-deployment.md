@@ -46,6 +46,13 @@ release tarball, provisions the service user and directories, installs the
 binaries and their capabilities, hardens the vm-dir, and installs a customized
 `flc.service`. Re-run it to upgrade. The hypervisor never needs root.
 
+The installed unit sets `KillMode=process`, so `systemctl stop flc` and
+`systemctl restart flc` leave running VM launchers alive for the next `flc` to
+re-adopt (see [CAVEATS §19](https://github.com/vaccovecrana/frag-falcon/blob/main/CAVEATS.md)).
+The installer also stages the release on the install filesystem and renames
+files into place, so running `fg_vmm`/`libkrun*.so` mappings are not overwritten
+in place.
+
 `flc` **refuses to start** if it lacks `CAP_NET_ADMIN` (the systemd unit grants it
 via `AmbientCapabilities`), since it could not create the per-VM TAP devices a
 stack needs.
@@ -76,8 +83,9 @@ sudo systemctl enable --now flc
 Defaults: user `flc`, `--vm-dir=/var/lib/flc/vm`, `--oci-dir=/var/lib/flc/oci`,
 `--install-dir=/opt/flc`, `--api-host=127.0.0.1`, `--api-port=7070`.
 
-The installer writes `/etc/systemd/system/flc.service` with the values you chose
-and grants `fg_vmm` `CAP_NET_ADMIN` via `AmbientCapabilities`. `deploy/flc.service`
+The installer writes `/etc/systemd/system/flc.service` with the values you chose,
+grants `fg_vmm` `CAP_NET_ADMIN` via `AmbientCapabilities`, and sets
+`KillMode=process` so running VMs survive service restarts. `deploy/flc.service`
 mirrors that template for reference.
 
 Non-interactive / multi-host (e.g. Ansible):
@@ -89,10 +97,18 @@ sudo bash /tmp/ff-setup.sh --yes \
 ```
 
 Re-running the script upgrades in place: it reuses the user/dirs/API settings
-from the installed unit, replaces the binaries, and re-applies capabilities. It
-does **not** start or restart the service — that is left to the operator. To
-install a specific release or a local tarball, pass `--version TAG` or
-`--url URL` (including `file:///path/to/frag-falcon.tar.gz`).
+from the installed unit, stops a running `flc`, stages the release on the install
+filesystem and renames the binaries into place (preserving `fg_usermap`
+ownership/mode/capabilities and running launcher mappings), and re-applies the
+unit settings. It does **not** start the service after upgrading — that is left
+to the operator. With `KillMode=process`, running VMs survive the stop and are
+re-adopted when `flc` starts again; the first upgrade from an older unit without
+`KillMode=process` can terminate running stacks once because the old unit's
+default `control-group` kill applies to that stop. To install a specific release
+or a local tarball, pass `--version TAG` or `--url URL` (including
+`file:///path/to/frag-falcon.tar.gz`). See
+[CAVEATS §19](https://github.com/vaccovecrana/frag-falcon/blob/main/CAVEATS.md)
+for `systemctl kill` and host-shutdown caveats.
 
 ## Volume ownership and UID mapping
 
