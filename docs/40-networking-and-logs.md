@@ -19,7 +19,13 @@ Requirements and constraints:
 - TAPs are cleaned up automatically: the launcher forks a watcher that deletes
   exactly its own TAP (by ifindex) when the launcher exits, and `--tap-up` clears
   any stale device first. A stopped or exited VM therefore leaves no `ff*`
-  interface behind, even if `flc` was down when the guest exited.
+  interface behind, even if `flc` was down when the guest exited. Stopping a stack
+  explicitly removes every service's TAP even when its VM is already stopped;
+  deletion waits for a netlink ACK, treats an already-absent device as success,
+  and verifies the interface disappeared. Creating a TAP with a failed bridge
+  attach cleans up the partial device. TAP cleanup failures are reported: stop
+  attempts all services and returns an aggregate error, and delete aborts
+  leaving the stack definition in place so stop can be retried.
 - The bridge must forward traffic; on a plain bridge the tap only gains carrier
   when the VM starts, so DHCP may take a moment. libkrun's guest DHCP client
   retries the initial exchange and renews leases at T1/T2 (see

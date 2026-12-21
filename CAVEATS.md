@@ -86,6 +86,20 @@ command line; it sets its own process name to `<vmid>-watch` (`prctl(PR_SET_NAME
 so `ps` does not show two identical `fg_vmm` entries. VM discovery still matches
 the launcher's exact `comm` (the VM id), so the watcher is ignored.
 
+**Deletion and stop semantics.** `fg_tap.c` deletes with `RTM_DELLINK` and waits
+for the netlink ACK with a bounded 2 s timeout instead of fire-and-forget; it
+treats `ENODEV`/`ENOENT` (already absent) as success and verifies the interface
+name is gone before returning. `--tap-up` clears any stale device first and
+deletes the newly created persistent TAP if bridge attachment fails;
+`create_tap_device` also cleans up a partially configured persistent TAP if
+socket/flag setup fails. Java `FgVmSvc.stop(vmid, tapName)` always attempts TAP
+cleanup even when the launcher is already stopped, retries bounded for the
+launcher/watcher race, and surfaces failures. `FgStackSvc.stop` attempts every
+service, collects failures into one aggregate error, and still releases its
+locks in `finally`; on failure the service is marked `failed` with the error.
+`FgStackSvc.delete` stops before removing files, so a failed stop/TAP cleanup
+aborts the delete and leaves the stack definition in place for retry.
+
 ---
 
 ## 4. File capabilities break `LD_LIBRARY_PATH` and `$ORIGIN`

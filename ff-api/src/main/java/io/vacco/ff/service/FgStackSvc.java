@@ -291,11 +291,21 @@ public final class FgStackSvc implements AutoCloseable {
     return status(id);
   }
 
+  @FunctionalInterface
+  interface FgStopOp {
+    int stop(String vmid, String tapName);
+  }
+
   public FgStackStatus stop(String id) {
+    return stop(id, FgVmSvc::stop);
+  }
+
+  FgStackStatus stop(String id, FgStopOp stopOp) {
     FgValid.requireStackId(id);
     var stack = load(id);
     var order = FgStackPlan.stopOrder(stack);
     claimAll(id, order);
+    var failures = new ArrayList<IllegalStateException>();
     try {
       for (var service : order) {
         var k = key(id, service);
@@ -303,11 +313,37 @@ public final class FgStackSvc implements AutoCloseable {
         if (mon != null) {
           mon.desired = false;
         }
-        FgVmSvc.stop(toVm(stack, service));
-        live.remove(k);
+        var vmid = FgVmId.of(id, service);
+        var tapName = stack.bridge != null && !stack.bridge.isBlank()
+          ? FgVmId.tapName(vmid) : null;
+        try {
+          stopOp.stop(vmid, tapName);
+          live.remove(k);
+        } catch (Exception e) {
+          live.put(
+            k,
+            FgServiceStatus.of(service, vmid, FgVmState.failed, -1).withError(e.getMessage())
+          );
+          failures.add(new IllegalStateException(
+            "Failed to stop service [" + id + "/" + service + "]: " + e.getMessage(), e
+          ));
+        }
       }
     } finally {
       releaseAll(id, order);
+    }
+    if (!failures.isEmpty()) {
+      var parts = new ArrayList<String>();
+      for (var f : failures) {
+        parts.add(f.getMessage());
+      }
+      var ex = new IllegalStateException(
+        "Failed to stop stack [" + id + "]: " + String.join("; ", parts)
+      );
+      for (var f : failures) {
+        ex.addSuppressed(f);
+      }
+      throw ex;
     }
     return status(id);
   }
@@ -346,12 +382,16 @@ public final class FgStackSvc implements AutoCloseable {
   }
 
   public void delete(String id) {
+    delete(id, FgVmSvc::stop);
+  }
+
+  void delete(String id, FgStopOp stopOp) {
     FgValid.requireStackId(id);
     if (!claim(id, id)) {
       throw new FgBusyException(id, id);
     }
     try {
-      stop(id);
+      stop(id, stopOp);
       for (var service : load(id).serviceNames()) {
         monitored.remove(key(id, service));
       }

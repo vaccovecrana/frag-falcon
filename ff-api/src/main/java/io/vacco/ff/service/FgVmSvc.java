@@ -39,6 +39,8 @@ public class FgVmSvc {
 
   private static final long SPAWN_DISCOVERY_TIMEOUT_MS = 2000;
   private static final long SPAWN_DISCOVERY_POLL_MS = 50;
+  private static final int TAP_DOWN_ATTEMPTS = 5;
+  private static final long TAP_DOWN_RETRY_MS = 100;
 
   /**
    * Serializes provisioning per image reference. Two services pulling the same
@@ -263,22 +265,88 @@ public class FgVmSvc {
    * Stops the VM (SIGTERM) and removes its TAP.
    */
   public static int stop(FgVm vm) {
-    var pid = FgProc.pidOf(vm.tag.id);
+    return stop(vm.tag.id, vm.network == null ? null : vm.network.tapName);
+  }
+
+  /**
+   * Stops a VM by id without parsing a stack definition, always attempting TAP
+   * cleanup (even when the launcher is already gone) and surfacing failures.
+   */
+  public static int stop(String vmid, String tapName) {
+    var pid = FgProc.pidOf(vmid);
+    var failures = new ArrayList<IllegalStateException>();
     if (pid > 0) {
       try {
-        FgProc.terminate(pid);
+        int rc = FgProc.terminate(pid);
+        if (rc != 0 && FgProc.pidOf(vmid) > 0) {
+          failures.add(new IllegalStateException(
+            "Unable to terminate launcher for VM [" + vmid + "] pid " + pid + " (rc=" + rc + ")"
+          ));
+        }
       } catch (Exception e) {
-        log.error("terminate failed: {}", vm.tag.id, e);
+        if (FgProc.pidOf(vmid) > 0) {
+          failures.add(new IllegalStateException(
+            "Unable to terminate launcher for VM [" + vmid + "] pid " + pid, e
+          ));
+        }
       }
     }
-    if (vm.network != null && vm.network.tapName != null) {
+    if (tapName != null) {
       try {
-        FgTap.down(vm.network.tapName);
+        tapDown(tapName);
       } catch (Exception e) {
-        log.error("tap-down failed: {} {}", vm.tag.id, vm.network.tapName, e);
+        failures.add(new IllegalStateException(
+          "Unable to remove TAP [" + tapName + "] for VM [" + vmid + "]: " + errorMessage(e), e
+        ));
       }
+    }
+    if (!failures.isEmpty()) {
+      var parts = new ArrayList<String>();
+      for (var f : failures) {
+        parts.add(f.getMessage());
+      }
+      var ex = new IllegalStateException("Failed to stop VM [" + vmid + "]: " + String.join("; ", parts));
+      for (var f : failures) {
+        ex.addSuppressed(f);
+      }
+      throw ex;
     }
     return pid;
+  }
+
+  private static void tapDown(String tapName) {
+    Exception last = null;
+    for (int attempt = 1; attempt <= TAP_DOWN_ATTEMPTS; attempt++) {
+      try {
+        FgTap.down(tapName);
+        if (!FgTap.exists(tapName)) {
+          return;
+        }
+        last = new IllegalStateException("TAP [" + tapName + "] still exists after --tap-down");
+      } catch (Exception e) {
+        last = e;
+      }
+      if (attempt < TAP_DOWN_ATTEMPTS) {
+        try {
+          Thread.sleep(TAP_DOWN_RETRY_MS);
+        } catch (InterruptedException e) {
+          Thread.currentThread().interrupt();
+          throw new IllegalStateException("Interrupted while removing TAP [" + tapName + "]", e);
+        }
+      }
+    }
+    throw new IllegalStateException(
+      "Unable to remove TAP [" + tapName + "] after " + TAP_DOWN_ATTEMPTS + " attempts: " + errorMessage(last),
+      last
+    );
+  }
+
+  private static String errorMessage(Throwable e) {
+    if (e == null) {
+      return "unknown error";
+    }
+    var message = e.getMessage();
+    return message == null || message.isBlank() ? e.getClass().getSimpleName() : message;
   }
 
   public static FgVmStatus statusOf(FgVm vm) {

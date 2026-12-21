@@ -480,8 +480,12 @@ static void run_tap_utility(void) {
         die("--tap-up/--tap-down require --tap NAME");
     }
     if (tap_up) {
-        delete_tap_device(tap_name);
-        int rc = create_tap_device(tap_name);
+        int rc = delete_tap_device(tap_name);
+        if (rc != 0) {
+            fprintf(stderr, "[fg-vmm] unable to clear stale tap %s: %s\n", tap_name, strerror(-rc));
+            exit(125);
+        }
+        rc = create_tap_device(tap_name);
         if (rc < 0) {
             fprintf(stderr, "[fg-vmm] unable to create tap %s: %s\n", tap_name, strerror(-rc));
             exit(125);
@@ -490,6 +494,11 @@ static void run_tap_utility(void) {
             rc = attach_tap_to_bridge(tap_name, bridge_name);
             if (rc != 0) {
                 fprintf(stderr, "[fg-vmm] unable to attach %s to %s: %d\n", tap_name, bridge_name, rc);
+                int cleanup = delete_tap_device(tap_name);
+                if (cleanup != 0) {
+                    fprintf(stderr, "[fg-vmm] unable to clean up tap %s after attach failure: %s\n",
+                            tap_name, strerror(-cleanup));
+                }
                 exit(125);
             }
         }
@@ -497,14 +506,11 @@ static void run_tap_utility(void) {
                 bridge_name ? " on " : "", bridge_name ? bridge_name : "");
     } else {
         int rc = delete_tap_device(tap_name);
-        if (rc == -2) {
-            fprintf(stderr, "[fg-vmm] tap %s already gone\n", tap_name);
-        } else if (rc != 0) {
-            fprintf(stderr, "[fg-vmm] unable to delete tap %s: %d\n", tap_name, rc);
+        if (rc != 0) {
+            fprintf(stderr, "[fg-vmm] unable to delete tap %s: %s\n", tap_name, strerror(-rc));
             exit(125);
-        } else {
-            fprintf(stderr, "[fg-vmm] tap %s down\n", tap_name);
         }
+        fprintf(stderr, "[fg-vmm] tap %s down\n", tap_name);
     }
 }
 

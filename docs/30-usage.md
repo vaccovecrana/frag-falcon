@@ -117,6 +117,13 @@ installed `flc.service` sets `KillMode=process`, so `systemctl stop flc` and
 still-running VMs, reports them as `running`, keeps their `vm-dir` logs intact,
 and resumes their `restart:` policies.
 
+Stopping a stack stops every service and removes every service's TAP device,
+even when a VM is already stopped or its launcher exited concurrently. Cleanup
+failures are collected across all services and returned as an aggregate error;
+the failed service is marked `failed` with the error message. Deleting a stack
+stops it first and aborts if stop/TAP cleanup fails, leaving the stack definition
+in place so the stop can be retried.
+
 Re-adoption only discovers VMs whose processes are still alive: if a guest exits
 while `flc` is stopped, the service is reported `stopped` and is not restarted
 automatically until the stack is started again. `systemctl kill flc` signals the
