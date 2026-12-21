@@ -76,7 +76,16 @@ public class FgVmSvc {
    * reaches boot or gets persisted.
    */
   public static FgVm build(FgVm vm, File vmRoot, FgOciStore store, FgOciProgress progress) {
-    vm.image = FgDockerIo.extract(vm.image.source, rootfsOf(vmRoot), store, progress);
+    FgIo.delete(imageOf(vmRoot));
+    FgImage extracted;
+    try {
+      extracted = FgDockerIo.extract(vm.image.source, rootfsOf(vmRoot), store, progress);
+    } catch (RuntimeException e) {
+      throw new IllegalStateException(
+        "Failed to rebuild image [" + vm.image.source + "] for VM [" + vm.tag.id + "]: " + e.getMessage(), e
+      );
+    }
+    vm.image = extracted;
     var violations = FgValid.validateImage(vm.image);
     if (!violations.isEmpty()) {
       throw new FgValidationException(
@@ -100,9 +109,29 @@ public class FgVmSvc {
   public static FgImage loadImage(File vmRoot) {
     var f = imageOf(vmRoot);
     if (!f.exists()) {
+      if (rootfsOf(vmRoot).exists()) {
+        log.warn("image metadata [{}] is missing; will re-provision", kv("image", f));
+      }
       return null;
     }
-    var img = FgIo.fromJson(f, FgImage.class, GSON);
+    if (!f.isFile()) {
+      log.warn("image metadata [{}] is not a regular file; will re-provision", kv("image", f));
+      return null;
+    }
+    FgImage img;
+    try {
+      img = FgIo.fromJson(f, FgImage.class, GSON);
+    } catch (RuntimeException e) {
+      log.warn(
+        "image metadata [{}] is malformed or unreadable ({}); will re-provision: {}",
+        kv("image", f), e.getClass().getSimpleName(), kv("reason", String.valueOf(e.getMessage()))
+      );
+      return null;
+    }
+    if (img == null) {
+      log.warn("image metadata [{}] is empty; will re-provision", kv("image", f));
+      return null;
+    }
     var violations = FgValid.validateImage(img);
     if (!violations.isEmpty()) {
       log.warn(
@@ -174,27 +203,7 @@ public class FgVmSvc {
       return running;
     }
     FgIo.mkDirs(vmRoot);
-    if (isProvisioned(vm, vmRoot)) {
-      var img = loadImage(vmRoot);
-      if (img != null) {
-        vm.image = img;
-      }
-    } else {
-      var lock = lockFor(vm.image.source);
-      lock.lock();
-      try {
-        if (!isProvisioned(vm, vmRoot)) {
-          build(vm, vmRoot, store, progress);
-        } else {
-          var img = loadImage(vmRoot);
-          if (img != null) {
-            vm.image = img;
-          }
-        }
-      } finally {
-        lock.unlock();
-      }
-    }
+    provision(vm, vmRoot, store, progress);
     validateWorkingDir(vm, vmRoot);
     if (vm.network != null && vm.network.tapName != null) {
       FgTap.up(vm.network.tapName, vm.network.brIf);
@@ -204,6 +213,26 @@ public class FgVmSvc {
       throw new IllegalStateException("failed to spawn launcher for " + vmid);
     }
     return awaitPid(vmid);
+  }
+
+  private static void provision(FgVm vm, File vmRoot, FgOciStore store, FgOciProgress progress) {
+    var img = loadImage(vmRoot);
+    if (img != null) {
+      vm.image = img;
+      return;
+    }
+    var lock = lockFor(vm.image.source);
+    lock.lock();
+    try {
+      img = loadImage(vmRoot);
+      if (img == null) {
+        build(vm, vmRoot, store, progress);
+      } else {
+        vm.image = img;
+      }
+    } finally {
+      lock.unlock();
+    }
   }
 
   /**

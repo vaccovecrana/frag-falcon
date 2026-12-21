@@ -91,6 +91,11 @@ GET    /api/v1/host             hypervisor host name (browser tab title)
 - **restart**: `always | unless-stopped | on-failure | no` (default
   `unless-stopped`). `on-failure` is treated as `always` — the supervisor has no
   exit code, only process liveness.
+- **Image self-heal**: a missing, malformed, or invalid per-service
+  `image.json` is treated as unprovisioned; the next start logs a warning and
+  re-extracts the image before booting. Rebuilds delete stale `image.json`
+  metadata first, so a failed extraction cannot leave old metadata behind and
+  the next start retries cleanly.
 
 `ports` and `networks` are ignored: each VM gets its own bridge IP, so it owns its
 port space. See [CAVEATS §11](https://github.com/vaccovecrana/frag-falcon/blob/main/CAVEATS.md)

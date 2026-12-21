@@ -74,5 +74,39 @@ public class FgVmLifecycleTest {
         FgVmSvc.stop(vm);
       }
     });
+
+    it("re-provisions when persisted image.json is malformed", () -> {
+      if (!FgTest.hasNetCap()) {
+        log.info("libkrun: skipping self-heal test (no cap_net_admin)");
+        return;
+      }
+      var id = FgVmId.of("m5aheal", "svc");
+      var vmRoot = FgTest.freshDir("m5aheal/" + id);
+      var vm = new FgVm();
+      vm.tag.id = id;
+      vm.image = new FgImage();
+      vm.image.source = "docker.io/library/alpine:latest";
+      vm.command = List.of("/bin/sh", "-c", "echo m5a-heal-ok; sleep 1");
+      vm.network = null;
+
+      var store = new FgOciStore(new File(FgTest.WORK, "m5a-oci"), new File(FgTest.WORK, "m5a-oci"));
+      try {
+        FgVmSvc.build(vm, vmRoot, store, FgOciProgress.NOOP);
+        java.nio.file.Files.writeString(FgVmSvc.imageOf(vmRoot).toPath(), "{corrupt");
+        FgVmSvc.start(vm, vmRoot, store, FgOciProgress.NOOP);
+
+        var valid = FgVmSvc.loadImage(vmRoot);
+        log.info("libkrun: self-healed image metadata: {}", valid);
+        assertTrue(valid != null);
+        var healed = false;
+        for (int i = 0; i < 100 && !healed; i++) {
+          healed = FgVmSvc.logs(vmRoot).contains("m5a-heal-ok");
+          Thread.sleep(100);
+        }
+        assertTrue("expected the rebuilt VM to boot and run", healed);
+      } finally {
+        FgVmSvc.stop(vm);
+      }
+    });
   }
 }
