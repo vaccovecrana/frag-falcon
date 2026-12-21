@@ -650,6 +650,19 @@ status, and the downloaded image config bytes are validated against the manifest
 `config.digest` and optional `config.size` before parsing JSON. Expanded layer
 output is separately bounded by the quotas in §22.
 
+**Registry HTTP and JSON hardening.** The registry client uses explicit connect
+and per-request timeouts, follows redirects iteratively with a bounded hop count,
+resolves relative `Location` headers, rejects non-HTTP(S) schemes and HTTPS to
+HTTP downgrades, and closes response bodies on every redirect/error path.
+`Authorization` is forwarded only while redirects stay on the original origin;
+cross-origin redirects (for example a registry blob redirect to a CDN) strip it.
+Manifest, index, image-config, and auth-token JSON are shape-validated with
+actionable errors naming the source/field: required `config`/layers/digests must
+be present and well-typed, descriptor sizes must be non-negative integers, and
+auth tokens must be non-blank strings. Optional/nullable OCI fields remain
+accepted (`platform` on index descriptors, nullable image-config fields, older
+`fsLayers`/`blobSum` manifests). Response JSON bodies are bounded in size.
+
 
 ## 21. Docker-in-VM bridge networking
 

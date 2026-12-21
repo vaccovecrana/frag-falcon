@@ -35,7 +35,10 @@ VPN.
   startup and warns if it is missing. The `--oci-dir` holds only downloaded blobs
   and needs no such hardening. Cached layer blobs are verified against the
   manifest size and digest before extraction, and registry downloads reject
-  non-2xx HTTP responses.
+  non-2xx HTTP responses. The registry HTTP client has bounded connect/request
+  timeouts and redirect hops, strips `Authorization` on cross-origin redirects,
+  rejects protocol downgrades, and validates manifest/index/config JSON
+  structure with actionable errors before dereferencing fields.
 - **Writable but ephemeral rootfs.** The extracted rootfs is writable, so a guest
   can modify its own filesystem — but it is *eventually ephemeral*: deleting and
   re-provisioning a service discards it.
