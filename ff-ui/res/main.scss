@@ -167,10 +167,11 @@ button { cursor: pointer; background: none; border: none; padding: 0; }
   white-space: nowrap;
 }
 .ff-pill:hover { color: var(--ff-text); background: var(--ff-surface-2); border-color: var(--ff-border-2); }
-.ff-pill:disabled, .ff-btn-danger:disabled {
+.ff-pill:disabled, .ff-btn-danger:disabled, .ff-pill--disabled {
   opacity: 0.5;
   cursor: not-allowed;
 }
+.ff-pill--disabled { pointer-events: none; }
 .ff-pill:disabled:hover { color: var(--ff-text-2); background: var(--ff-surface); border-color: var(--ff-border); }
 .ff-btn-danger:disabled:hover { background: rgba(191, 97, 106, 0.12); }
 .ff-pill--accent {
@@ -355,6 +356,11 @@ button { cursor: pointer; background: none; border: none; padding: 0; }
   padding: 14px 16px;
   margin: 16px 0;
   font-size: 14px;
+}
+.ff-card-error {
+  margin: 0;
+  padding: 8px 10px;
+  font-size: 12px;
 }
 
 /* ---------- lock / toast ---------- */

@@ -62,6 +62,7 @@ const FfStackList = () => {
                     <div class="ff-card-sub">
                       {running}/{services.length} services running
                     </div>
+                    {s.error && <div class="ff-error ff-card-error">{s.error}</div>}
                     <div class="ff-card-foot">
                       <small>{services.map((x: any) => x.service).join(", ") || "—"}</small>
                     </div>

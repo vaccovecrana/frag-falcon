@@ -58,11 +58,13 @@ const FfStackDetail = (props: RoutableProps & { stackId?: string }) => {
   const services = status?.services ? Object.values(status.services as any) : []
   const running = services.filter((s: any) => s.state === "running").length
   const provisioning = services.some((s: any) => s.state === "provisioning" || s.state === "starting")
-  const canStart = !processing && !provisioning && running === 0
-  const canStop = !processing && !provisioning && running > 0
-  const canUpdate = !processing && !provisioning && services.length > 0
+  const invalid = status?.state === "failed" || !!status?.error
+  const canStart = !invalid && !processing && !provisioning && running === 0
+  const canStop = !invalid && !processing && !provisioning && running > 0
+  const canUpdate = !invalid && !processing && !provisioning && services.length > 0
     && services.every((s: any) => s.state !== "running")
   const idle = !processing && !provisioning
+  const invalidTitle = invalid ? "The stack definition is invalid" : ""
 
   const run = (fn: () => Promise<any>) => {
     setProcessing(true)
@@ -82,18 +84,23 @@ const FfStackDetail = (props: RoutableProps & { stackId?: string }) => {
 
       <div class="ff-hero-actions ff-mb-4">
         <button class="ff-pill ff-pill--accent" disabled={!canStart}
-                title={canStart ? "" : "Already running or provisioning"}
+                title={canStart ? "" : invalidTitle || "Already running or provisioning"}
                 onClick={() => run(() => apiV1StackStartPost({stackId: id}).then(unwrap))}>Start
         </button>
         <button class="ff-pill" disabled={!canStop}
-                title={canStop ? "" : "Nothing is running"}
+                title={canStop ? "" : invalidTitle || "Nothing is running"}
                 onClick={() => run(() => apiV1StackStopPost({stackId: id}).then(unwrap))}>Stop
         </button>
         <button class="ff-pill" disabled={!canUpdate}
-                title={canUpdate ? "" : "Stop the stack first"}
+                title={canUpdate ? "" : invalidTitle || "Stop the stack first"}
                 onClick={() => run(() => apiV1StackIdPatch(id).then(unwrap))}>Update
         </button>
-        <a class="ff-pill" href={uiStackEdit(id)}>Edit</a>
+        {invalid ? (
+          <span class="ff-pill ff-pill--disabled" aria-disabled="true"
+                title={invalidTitle}>Edit</span>
+        ) : (
+          <a class="ff-pill" href={uiStackEdit(id)}>Edit</a>
+        )}
         <button class="ff-pill" disabled={!idle}
                 onClick={() => {
                   if (!window.confirm(`Delete stack "${id}"? This stops and removes its services.`)) return
@@ -103,6 +110,8 @@ const FfStackDetail = (props: RoutableProps & { stackId?: string }) => {
                 }}>Delete
         </button>
       </div>
+
+      {status?.error && <div class="ff-error ff-mb-4" role="alert">{status.error}</div>}
 
       <h2 class="ff-section-title">Services</h2>
       {services.length === 0 ? (

@@ -102,8 +102,12 @@ public class FgStackBoundaryTest {
       FgIo.toJson(stack, new File(tamperedDir, "stack.json"), G);
 
       try (var svc = new FgStackSvc(vmDir, ociDir, G)) {
+        var status = svc.status("tampered");
+        assertEquals(io.vacco.ff.schema.FgStackState.failed, status.state);
+        assertNotNull(status.error);
+        assertTrue(status.error.contains("Invalid stack definition"));
+        assertTrue(status.services.isEmpty());
         assertValidationKey(() -> svc.load("tampered"), "ff.stack.service.invalidName");
-        assertValidationKey(() -> svc.status("tampered"), "ff.stack.service.invalidName");
         assertValidationKey(() -> svc.start("tampered"), "ff.stack.service.invalidName");
         assertValidationKey(() -> svc.stop("tampered"), "ff.stack.service.invalidName");
         assertValidationKey(() -> svc.update("tampered"), "ff.stack.service.invalidName");

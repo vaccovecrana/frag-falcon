@@ -39,7 +39,7 @@ or truncated entries are discarded and redownloaded automatically.
 ## REST API
 
 ```
-GET    /api/v1/stack            list stacks with derived state
+GET    /api/v1/stack            list stacks with derived state (corrupt definitions appear as failed)
 GET    /api/v1/stack/{id}       fetch a stack definition
 POST   /api/v1/stack            create/update a stack
 DELETE /api/v1/stack/{id}       stop and delete a stack
@@ -91,6 +91,13 @@ GET    /api/v1/host             hypervisor host name (browser tab title)
 - **restart**: `always | unless-stopped | on-failure | no` (default
   `unless-stopped`). `on-failure` is treated as `always` — the supervisor has no
   exit code, only process liveness.
+- **Corrupt stack definitions**: a malformed, unreadable, or invalid
+  `stack.json` is isolated per stack. `GET /api/v1/stack` still returns HTTP 200
+  and reports that stack with `state: failed` and an `error` message while
+  other stacks remain usable; the UI shows the failure and disables Start,
+  Stop, Update, and Edit for that stack. Lifecycle operations (`start`, `stop`,
+  `update`, `delete`) reject corrupt definitions with an actionable error and
+  leave the stack directory in place for repair.
 - **Image self-heal**: a missing, malformed, or invalid per-service
   `image.json` is treated as unprovisioned; the next start logs a warning and
   re-extracts the image before booting. Rebuilds delete stale `image.json`
