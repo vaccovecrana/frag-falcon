@@ -640,3 +640,38 @@ image cannot exhaust memory or disk:
   gzip (`GZIPInputStream`); uncompressed or zstd OCI layer media types are not
   supported here, and the byte/total/layer limits apply unchanged if support is
   added later (ratio applies only to compressed layers).
+
+## 23. Guest DHCP MTU fallback (upstream PR #1105)
+
+**Problem.** libkrun's guest init defaulted the interface MTU to **65520** when
+the DHCP server did not advertise option 26 (Interface MTU). On a normal
+1500-byte bridge, guests therefore advertised a ~65 KB MSS and emitted TCP
+segments larger than the bridge MTU; those frames were dropped and transfers
+larger than one MSS between VMs on the same bridge stalled. OpenWrt/dnsmasq does
+not send option 26 unless configured, so this affected the standard bridged
+deployment.
+
+**Fix.** Upstream libkrun
+[PR #1105](https://github.com/libkrun/libkrun/pull/1105) defaults the MTU to
+**1500** when option 26 is absent, while still honoring an advertised value
+clamped to `1280..=65520`. The vendored `libkrun.so.2` and `libkrun_init.so`
+include this patch.
+
+**Apply / rebuild / re-vendor.**
+
+```bash
+# 1. Build libkrun from the pinned branch/commit
+cd ../libkrun
+make NET=1
+
+# 2. Copy the rebuilt libraries and headers into this repo
+cp target/release/libkrun.so.2.0.0 \
+   /path/to/frag-falcon/ff-jni/src/main/resources/io/vacco/ff/libkrun.so.2
+cp target/release/libkrun_init.so.0.1.0 \
+   /path/to/frag-falcon/ff-jni/src/main/resources/io/vacco/ff/libkrun_init.so
+cp include/libkrun.h /path/to/frag-falcon/ff-jni/src/vmm/include/libkrun.h
+cp include/libkrun_init.h /path/to/frag-falcon/ff-jni/src/vmm/include/libkrun_init.h
+```
+
+**Workaround without this patch.** Advertise DHCP option 26 = 1500 on the
+bridge's DHCP scope (on OpenWrt/dnsmasq: `list dhcp_option '26,1500'`).

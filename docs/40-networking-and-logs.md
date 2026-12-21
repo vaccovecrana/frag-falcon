@@ -4,7 +4,9 @@
 
 Each VM gets a **virtio-net interface backed by a TAP device** attached to a Linux
 bridge. You choose the bridge per stack (`bridge:` field); the guest obtains its
-address over DHCP.
+address over DHCP. Its MTU follows DHCP option 26 when the server advertises it,
+and otherwise defaults to 1500 (matching a standard Ethernet bridge); see
+[CAVEATS §23](../CAVEATS.md#23-guest-dhcp-mtu-fallback-upstream-pr-1105).
 
 Requirements and constraints:
 
