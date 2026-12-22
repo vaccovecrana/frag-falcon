@@ -18,10 +18,7 @@ import java.util.List;
  *       (never on a deployed launcher: secure-execution mode breaks sibling lib resolution).</li>
  * </ul>
  */
-public final class FgNetCap {
-
-  private FgNetCap() {
-  }
+public class FgNetCap {
 
   /**
    * CAP_NET_ADMIN is bit 12 in the capabilities bitmask.

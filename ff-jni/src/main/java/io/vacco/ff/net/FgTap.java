@@ -15,10 +15,7 @@ import java.util.concurrent.TimeUnit;
  * <p>A TAP can be attached by only one process, so the device is created
  * persistent here (fd closed) and later opened by the VM launcher.
  */
-public final class FgTap {
-
-  private FgTap() {
-  }
+public class FgTap {
 
   private static final long COMMAND_TIMEOUT_MS = 5000;
 

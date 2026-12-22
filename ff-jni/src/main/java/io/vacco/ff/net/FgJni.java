@@ -11,10 +11,7 @@ import java.util.List;
  * extraction, and Linux bridge discovery.
  */
 @SuppressWarnings("restricted")
-public final class FgJni {
-
-  private FgJni() {
-  }
+public class FgJni {
 
   static {
     System.load(FgNative.require("fg_jni.so"));

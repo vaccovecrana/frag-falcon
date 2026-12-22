@@ -6,10 +6,7 @@ import java.io.File;
  * Kernel-confined root-directory operations (openat2 RESOLVE_IN_ROOT), used by
  * the OCI extractor so entry paths can never escape the target rootfs.
  */
-public final class FgRoot {
-
-  private FgRoot() {
-  }
+public class FgRoot {
 
   public static void extractTar(File rootDir, File tar) {
     int result = FgJni.extractTar(tar.getAbsolutePath(), rootDir.getAbsolutePath());

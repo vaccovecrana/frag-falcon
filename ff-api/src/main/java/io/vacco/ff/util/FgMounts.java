@@ -16,10 +16,7 @@ import java.util.List;
  * host-side processes. The hypervisor runs unprivileged and only <em>verifies</em>
  * this; it never mounts anything itself.
  */
-public final class FgMounts {
-
-  private FgMounts() {
-  }
+public class FgMounts {
 
   private static final String[] REQUIRED = {"nosuid", "nodev", "noexec"};
 

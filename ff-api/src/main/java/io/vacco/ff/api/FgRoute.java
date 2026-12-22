@@ -1,9 +1,6 @@
 package io.vacco.ff.api;
 
-public final class FgRoute {
-
-  private FgRoute() {
-  }
+public class FgRoute {
 
   public static final String StackId = "stackId";
 

@@ -8,9 +8,6 @@ import java.util.List;
 
 final class FgStackTestSupport {
 
-  private FgStackTestSupport() {
-  }
-
   static FgService svc(String image) {
     var s = new FgService();
     s.image = image;

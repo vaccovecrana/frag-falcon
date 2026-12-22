@@ -15,6 +15,7 @@ disabled = [
   "java/wildcard-import",
   "java/constant-name",
   "java/names-differ-by-case",
+  "java/utility-class-constructor",
   "js/unknown-dom-property",
   "java/logger-format",
 ]

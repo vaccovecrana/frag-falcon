@@ -18,10 +18,7 @@ import java.util.function.Consumer;
 
 import static java.lang.String.format;
 
-public final class FgIo {
-
-  private FgIo() {
-  }
+public class FgIo {
 
   public static void mkDirs(File f) {
     if (!f.isDirectory() && !f.mkdirs() && !f.isDirectory()) {
