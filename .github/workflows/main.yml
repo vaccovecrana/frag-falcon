@@ -50,7 +50,7 @@ jobs:
         run: |
           set -euo pipefail
           cd ff-app/build/distributions
-          sha256sum "frag-falcon-${RELEASE_TAG}.tar.gz" > "frag-falcon-${RELEASE_TAG}.tar.gz.sha256"
+          sha256sum "frag-falcon-${RELEASE_TAG}.tar.gz" > "${RUNNER_TEMP}/frag-falcon-${RELEASE_TAG}.tar.gz.sha256"
       - name: Upload immutable release assets
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -69,4 +69,4 @@ jobs:
           done
           gh release upload "$RELEASE_TAG" \
             "ff-app/build/distributions/${asset}" \
-            "ff-app/build/distributions/${checksum}"
+            "${RUNNER_TEMP}/${checksum}"
