@@ -1,7 +1,9 @@
 package io.vacco.ff;
 
 import io.vacco.ff.net.FgProc;
+import io.vacco.ff.net.FgProcValid;
 import io.vacco.ff.net.FgTap;
+import io.vacco.ff.net.FgTapValid;
 import j8spec.annotation.DefinedOrder;
 import j8spec.junit.J8SpecRunner;
 import org.junit.runner.RunWith;
@@ -82,14 +84,14 @@ public class FgLauncherValidationTest {
 
     it("builds tap and process-tree exceptions through named factories", () -> {
       var args = List.of("--tap-up", "--tap", "ff123");
-      var timeout = FgTap.commandTimedOut(args, 5000);
+      var timeout = FgTapValid.commandTimedOut(args, 5000);
       assertTrue(timeout instanceof IllegalStateException);
       assertEquals("tap command " + args + " timed out after 5000 ms", timeout.getMessage());
-      var failed = FgTap.commandFailed(args, 125, "invalid --tap");
+      var failed = FgTapValid.commandFailed(args, 125, "invalid --tap");
       assertEquals("tap command " + args + " failed (125):\ninvalid --tap", failed.getMessage());
-      var rm = FgProc.rmTreeFailed(new File("/tmp/x"), 3, "busy");
+      var rm = FgProcValid.rmTreeFailed(new File("/tmp/x"), 3, "busy");
       assertEquals("Unable to remove tree [/tmp/x] (rm-tree exited 3):\nbusy", rm.getMessage());
-      var rmStart = FgProc.rmTreeStartFailed(new File("/tmp/x"), new java.io.IOException("boom"));
+      var rmStart = FgProcValid.rmTreeStartFailed(new File("/tmp/x"), new java.io.IOException("boom"));
       assertTrue(rmStart.getMessage().contains("Unable to run rm-tree"));
       assertEquals("boom", rmStart.getCause().getMessage());
     });

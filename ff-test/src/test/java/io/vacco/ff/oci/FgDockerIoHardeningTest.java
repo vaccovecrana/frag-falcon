@@ -375,26 +375,26 @@ public class FgDockerIoHardeningTest {
 
     it("builds HTTP and parse exceptions through named factories", () -> {
       var uri = URI.create("https://registry.example/v2/repo");
-      var unauthorized = FgDockerIo.unauthorized(uri);
+      var unauthorized = FgRegistryValid.unauthorized(uri);
       assertEquals(401, unauthorized.status);
       assertFalse(unauthorized.retryable());
       assertTrue(unauthorized.getMessage().contains("Unauthorized"));
       assertTrue(unauthorized.getMessage().contains(uri.toString()));
-      var notFound = FgDockerIo.httpStatus(404, uri);
+      var notFound = FgRegistryValid.httpStatus(404, uri);
       assertEquals(404, notFound.status);
       assertFalse(notFound.retryable());
       assertEquals("Registry returned HTTP 404 for [" + uri + "]", notFound.getMessage());
       for (int code : new int[]{408, 429, 500, 503}) {
-        var retryable = FgDockerIo.httpStatus(code, uri);
+        var retryable = FgRegistryValid.httpStatus(code, uri);
         assertTrue(String.valueOf(code), retryable.retryable());
         assertEquals(code, retryable.status);
       }
-      var timeout = FgDockerIo.requestTimedOut(
+      var timeout = FgRegistryValid.requestTimedOut(
         Duration.ofSeconds(2), uri, new java.net.http.HttpTimeoutException("slow")
       );
       assertTrue(timeout instanceof IllegalStateException);
       assertTrue(timeout.getMessage().contains("Timed out"));
-      var json = FgDockerIo.invalidJson("https://x", new com.google.gson.JsonParseException("bad"));
+      var json = FgOciManifestValid.invalidJson("https://x", new com.google.gson.JsonParseException("bad"));
       assertTrue(json.getMessage().contains("Invalid JSON"));
     });
   }

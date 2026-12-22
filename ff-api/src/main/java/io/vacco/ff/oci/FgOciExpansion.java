@@ -9,8 +9,6 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.util.zip.GZIPInputStream;
 
-import static java.lang.String.format;
-
 /**
  * Bounded expansion of compressed OCI layers. Tracks the cumulative
  * uncompressed bytes written for one image and enforces per-layer size,
@@ -19,49 +17,15 @@ import static java.lang.String.format;
 public final class FgOciExpansion {
 
   private static final int BUFFER_SIZE = 64 * 1024;
-  private static final String
-    MSG_LAYER_COUNT = "OCI image has %d layers, limit %d",
-    MSG_LAYER_BYTES = "OCI layer%s uncompressed size %d exceeds per-layer limit %d bytes",
-    MSG_TOTAL_BYTES = "OCI image%s uncompressed size %d exceeds rootfs quota %d bytes",
-    MSG_RATIO = "OCI layer%s compression ratio exceeds limit %d (compressed=%d, uncompressed=%d)",
-    MSG_IO = "Unable to expand [%s -> %s]%s";
 
   private final FgOciLimits limits;
   private long totalBytes;
 
   public FgOciExpansion(FgOciLimits limits) {
     if (limits == null) {
-      throw missingLimits();
+      throw FgOciExpansionValid.missingLimits();
     }
     this.limits = limits;
-  }
-
-  public static IllegalArgumentException missingLimits() {
-    return new IllegalArgumentException("Missing OCI limits");
-  }
-
-  public static IllegalStateException layerCountExceeded(int totalLayers, int maxLayers) {
-    return new IllegalStateException(format(MSG_LAYER_COUNT, totalLayers, maxLayers));
-  }
-
-  public static IllegalStateException layerBytesExceeded(String label, long bytes, long limit) {
-    return new IllegalStateException(format(MSG_LAYER_BYTES, layerLabel(label), bytes, limit));
-  }
-
-  public static IllegalStateException totalBytesExceeded(String label, long bytes, long limit) {
-    return new IllegalStateException(format(MSG_TOTAL_BYTES, layerLabel(label), bytes, limit));
-  }
-
-  public static IllegalStateException ratioExceeded(
-    String label, long ratio, long compressedBytes, long uncompressedBytes
-  ) {
-    return new IllegalStateException(format(
-      MSG_RATIO, layerLabel(label), ratio, compressedBytes, uncompressedBytes
-    ));
-  }
-
-  public static IllegalStateException expandFailed(File in, File out, String label, IOException cause) {
-    return new IllegalStateException(format(MSG_IO, in, out, layerLabel(label)), cause);
   }
 
   public FgOciLimits limits() {
@@ -74,7 +38,7 @@ public final class FgOciExpansion {
 
   public void checkLayerCount(int totalLayers) {
     if (totalLayers < 0 || totalLayers > limits.maxLayers()) {
-      throw layerCountExceeded(totalLayers, limits.maxLayers());
+      throw FgOciExpansionValid.layerCountExceeded(totalLayers, limits.maxLayers());
     }
   }
 
@@ -94,13 +58,13 @@ public final class FgOciExpansion {
           continue;
         }
         if (len > layerLimit - produced) {
-          throw layerBytesExceeded(label, cappedAdd(produced, len), layerLimit);
+          throw FgOciExpansionValid.layerBytesExceeded(label, cappedAdd(produced, len), layerLimit);
         }
         if (len > remainingTotal - produced) {
-          throw totalBytesExceeded(label, cappedAdd(produced, len), limits.maxTotalBytes());
+          throw FgOciExpansionValid.totalBytesExceeded(label, cappedAdd(produced, len), limits.maxTotalBytes());
         }
         if (len > maxByRatio - produced) {
-          throw ratioExceeded(
+          throw FgOciExpansionValid.ratioExceeded(
             label, limits.maxCompressionRatio(), in.length(), cappedAdd(produced, len)
           );
         }
@@ -111,7 +75,7 @@ public final class FgOciExpansion {
       return produced;
     } catch (IOException e) {
       deletePartial(out, e);
-      throw expandFailed(in, out, label, e);
+      throw FgOciExpansionValid.expandFailed(in, out, label, e);
     } catch (RuntimeException e) {
       deletePartial(out, e);
       throw e;
@@ -130,10 +94,6 @@ public final class FgOciExpansion {
 
   private static long cappedAdd(long value, int delta) {
     return value > Long.MAX_VALUE - delta ? Long.MAX_VALUE : value + delta;
-  }
-
-  private static String layerLabel(String label) {
-    return label == null || label.isBlank() ? "" : " [" + label + "]";
   }
 
   private static void deletePartial(File out, Throwable primary) {

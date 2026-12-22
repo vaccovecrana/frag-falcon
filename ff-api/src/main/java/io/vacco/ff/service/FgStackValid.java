@@ -26,7 +26,9 @@ public final class FgStackValid {
     MSG_UNREADABLE_DEFINITION = "Unable to read stack definition [%s] from [%s]: %s",
     MSG_EMPTY_DEFINITION = "Unable to read stack definition [%s] from [%s]: file is empty",
     MSG_UNKNOWN_BRIDGE = "Unknown Linux bridge: %s",
-    MSG_RUNNING = "Stack service is running: %s/%s";
+    MSG_RUNNING = "Stack service is running: %s/%s",
+    MSG_UNKNOWN_DEPENDENCY = "Service [%s] depends on unknown service [%s]",
+    MSG_CYCLE = "Cyclic depends_on among services: %s";
 
   public static FgValidationException invalidId(String id) {
     return FgErrors.failure(
@@ -76,6 +78,14 @@ public final class FgStackValid {
 
   public static IllegalStateException emptyDefinition(String id, String location) {
     return new IllegalStateException(String.format(MSG_EMPTY_DEFINITION, id, location));
+  }
+
+  public static IllegalStateException unknownDependency(String service, String dependency) {
+    return new IllegalStateException(String.format(MSG_UNKNOWN_DEPENDENCY, service, dependency));
+  }
+
+  public static IllegalStateException cyclic(List<String> remaining) {
+    return new IllegalStateException(String.format(MSG_CYCLE, remaining));
   }
 
   public static boolean validId(String id) {

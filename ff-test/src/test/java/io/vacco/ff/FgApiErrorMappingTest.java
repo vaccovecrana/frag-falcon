@@ -5,6 +5,7 @@ import io.vacco.ff.api.FgApiHdl;
 import io.vacco.ff.schema.FgService;
 import io.vacco.ff.schema.FgStack;
 import io.vacco.ff.schema.FgStackRef;
+import io.vacco.ff.service.FgStackLifecycleValid;
 import io.vacco.ff.service.FgStackSvc;
 import jakarta.ws.rs.core.Response;
 import j8spec.annotation.DefinedOrder;
@@ -60,6 +61,21 @@ public class FgApiErrorMappingTest {
           active.remove(id + "/app");
         }
       }
+    });
+
+    it("builds stack lifecycle exceptions with existing fields, messages and suppressed causes", () -> {
+      var busy = FgStackLifecycleValid.busy("stack-1", "worker");
+      assertEquals("stack-1", busy.stackId);
+      assertEquals("worker", busy.service);
+      assertEquals("Operation already in progress for stack-1/worker", busy.getMessage());
+      var cause = new IllegalStateException("boom");
+      var serviceFailed = FgStackLifecycleValid.stopServiceFailed("stack-1", "worker", cause);
+      assertEquals("Failed to stop service [stack-1/worker]: boom", serviceFailed.getMessage());
+      assertEquals(cause, serviceFailed.getCause());
+      var failed = FgStackLifecycleValid.stopFailed("stack-1", java.util.List.of(serviceFailed));
+      assertEquals("Failed to stop stack [stack-1]: Failed to stop service [stack-1/worker]: boom", failed.getMessage());
+      assertEquals(1, failed.getSuppressed().length);
+      assertEquals(serviceFailed, failed.getSuppressed()[0]);
     });
   }
 }

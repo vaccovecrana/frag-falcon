@@ -179,30 +179,6 @@ public final class FgStackSvc implements AutoCloseable {
     }
   }
 
-  public static FgBusyException busy(String stackId, String service) {
-    return new FgBusyException(stackId, service);
-  }
-
-  public static IllegalStateException stopServiceFailed(String id, String service, Exception cause) {
-    return new IllegalStateException(
-      "Failed to stop service [" + id + "/" + service + "]: " + cause.getMessage(), cause
-    );
-  }
-
-  public static IllegalStateException stopFailed(String id, List<IllegalStateException> failures) {
-    var parts = new ArrayList<String>();
-    for (var f : failures) {
-      parts.add(f.getMessage());
-    }
-    var ex = new IllegalStateException(
-      "Failed to stop stack [" + id + "]: " + String.join("; ", parts)
-    );
-    for (var f : failures) {
-      ex.addSuppressed(f);
-    }
-    return ex;
-  }
-
   private synchronized boolean claim(String id, String service) {
     return active.add(key(id, service));
   }
@@ -215,7 +191,7 @@ public final class FgStackSvc implements AutoCloseable {
     for (var service : services) {
       FgServiceValid.requireName(service);
       if (active.contains(key(id, service))) {
-        throw busy(id, service);
+        throw FgStackLifecycleValid.busy(id, service);
       }
     }
     for (var service : services) {
@@ -314,14 +290,14 @@ public final class FgStackSvc implements AutoCloseable {
             k,
             FgServiceStatus.of(service, vmid, FgVmState.failed, -1).withError(e.getMessage())
           );
-          failures.add(stopServiceFailed(id, service, e));
+          failures.add(FgStackLifecycleValid.stopServiceFailed(id, service, e));
         }
       }
     } finally {
       releaseAll(id, order);
     }
     if (!failures.isEmpty()) {
-      throw stopFailed(id, failures);
+      throw FgStackLifecycleValid.stopFailed(id, failures);
     }
     return status(id);
   }
@@ -361,7 +337,7 @@ public final class FgStackSvc implements AutoCloseable {
   void delete(String id, FgStopOp stopOp) {
     FgStackValid.requireId(id);
     if (!claim(id, id)) {
-      throw busy(id, id);
+      throw FgStackLifecycleValid.busy(id, id);
     }
     try {
       stop(id, stopOp);

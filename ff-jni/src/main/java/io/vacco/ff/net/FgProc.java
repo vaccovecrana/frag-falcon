@@ -23,20 +23,6 @@ public class FgProc {
 
   private static final Pattern numeric = Pattern.compile("\\d+");
 
-  public static IllegalStateException rmTreeFailed(File path, int code, String out) {
-    return new IllegalStateException(
-      "Unable to remove tree [" + path + "] (rm-tree exited " + code + "):\n" + out
-    );
-  }
-
-  public static IllegalStateException rmTreeStartFailed(File path, IOException cause) {
-    return new IllegalStateException("Unable to run rm-tree for [" + path + "]", cause);
-  }
-
-  public static IllegalStateException rmTreeInterrupted(File path, InterruptedException cause) {
-    return new IllegalStateException("Interrupted while removing tree [" + path + "]", cause);
-  }
-
   /**
    * Path to the native launcher.
    */
@@ -92,13 +78,13 @@ public class FgProc {
       var out = new String(p.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
       int code = p.waitFor();
       if (code != 0) {
-        throw rmTreeFailed(path, code, out);
+        throw FgProcValid.rmTreeFailed(path, code, out);
       }
     } catch (IOException e) {
-      throw rmTreeStartFailed(path, e);
+      throw FgProcValid.rmTreeStartFailed(path, e);
     } catch (InterruptedException e) {
       Thread.currentThread().interrupt();
-      throw rmTreeInterrupted(path, e);
+      throw FgProcValid.rmTreeInterrupted(path, e);
     }
   }
 

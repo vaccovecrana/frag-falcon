@@ -52,44 +52,28 @@ public class FgOciStore {
     return d;
   }
 
-  public static IllegalArgumentException missingDigest() {
-    return new IllegalArgumentException("Missing OCI digest");
-  }
-
-  public static IllegalArgumentException malformedDigest(String digest) {
-    return new IllegalArgumentException("Malformed OCI digest: [" + digest + "]");
-  }
-
-  public static IllegalArgumentException unsupportedDigestAlgorithm(String algorithm) {
-    return new IllegalArgumentException("Unsupported OCI digest algorithm: [" + algorithm + "]");
-  }
-
-  public static IllegalArgumentException malformedDigestLength(String digest) {
-    return new IllegalArgumentException("Malformed OCI digest length: [" + digest + "]");
-  }
-
   public static String validateDigest(String digest) {
     if (digest == null) {
-      throw missingDigest();
+      throw FgOciStoreValid.missingDigest();
     }
     int sep = digest.indexOf(':');
     if (sep <= 0 || sep == digest.length() - 1) {
-      throw malformedDigest(digest);
+      throw FgOciStoreValid.malformedDigest(digest);
     }
     var algorithm = digest.substring(0, sep);
     if (!algorithm.equals("sha256") && !algorithm.equals("sha512")) {
-      throw unsupportedDigestAlgorithm(algorithm);
+      throw FgOciStoreValid.unsupportedDigestAlgorithm(algorithm);
     }
     var hex = digest.substring(sep + 1);
     int expectedLength = algorithm.equals("sha256") ? 64 : 128;
     if (hex.length() != expectedLength) {
-      throw malformedDigestLength(digest);
+      throw FgOciStoreValid.malformedDigestLength(digest);
     }
     for (int i = 0; i < hex.length(); i++) {
       char c = hex.charAt(i);
       boolean valid = (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F');
       if (!valid) {
-        throw malformedDigest(digest);
+        throw FgOciStoreValid.malformedDigest(digest);
       }
     }
     return algorithm + ":" + hex.toLowerCase(Locale.ROOT);

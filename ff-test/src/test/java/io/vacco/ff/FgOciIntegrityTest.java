@@ -2,6 +2,7 @@ package io.vacco.ff;
 
 import io.vacco.ff.oci.FgDockerIo;
 import io.vacco.ff.oci.FgOciStore;
+import io.vacco.ff.oci.FgOciStoreValid;
 import j8spec.annotation.DefinedOrder;
 import j8spec.junit.J8SpecRunner;
 import org.junit.runner.RunWith;
@@ -415,12 +416,12 @@ public class FgOciIntegrityTest {
     });
 
     it("builds digest exceptions through named factories", () -> {
-      var missing = FgOciStore.missingDigest();
+      var missing = FgOciStoreValid.missingDigest();
       assertEquals(IllegalArgumentException.class, missing.getClass());
       assertEquals("Missing OCI digest", missing.getMessage());
-      assertEquals("Malformed OCI digest: [bad]", FgOciStore.malformedDigest("bad").getMessage());
-      assertEquals("Unsupported OCI digest algorithm: [md5]", FgOciStore.unsupportedDigestAlgorithm("md5").getMessage());
-      assertEquals("Malformed OCI digest length: [sha256:a]", FgOciStore.malformedDigestLength("sha256:a").getMessage());
+      assertEquals("Malformed OCI digest: [bad]", FgOciStoreValid.malformedDigest("bad").getMessage());
+      assertEquals("Unsupported OCI digest algorithm: [md5]", FgOciStoreValid.unsupportedDigestAlgorithm("md5").getMessage());
+      assertEquals("Malformed OCI digest length: [sha256:a]", FgOciStoreValid.malformedDigestLength("sha256:a").getMessage());
     });
   }
 }
