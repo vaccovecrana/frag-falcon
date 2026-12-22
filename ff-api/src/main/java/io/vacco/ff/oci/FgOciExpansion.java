@@ -31,9 +31,37 @@ public final class FgOciExpansion {
 
   public FgOciExpansion(FgOciLimits limits) {
     if (limits == null) {
-      throw new IllegalArgumentException("Missing OCI limits");
+      throw missingLimits();
     }
     this.limits = limits;
+  }
+
+  public static IllegalArgumentException missingLimits() {
+    return new IllegalArgumentException("Missing OCI limits");
+  }
+
+  public static IllegalStateException layerCountExceeded(int totalLayers, int maxLayers) {
+    return new IllegalStateException(format(MSG_LAYER_COUNT, totalLayers, maxLayers));
+  }
+
+  public static IllegalStateException layerBytesExceeded(String label, long bytes, long limit) {
+    return new IllegalStateException(format(MSG_LAYER_BYTES, layerLabel(label), bytes, limit));
+  }
+
+  public static IllegalStateException totalBytesExceeded(String label, long bytes, long limit) {
+    return new IllegalStateException(format(MSG_TOTAL_BYTES, layerLabel(label), bytes, limit));
+  }
+
+  public static IllegalStateException ratioExceeded(
+    String label, long ratio, long compressedBytes, long uncompressedBytes
+  ) {
+    return new IllegalStateException(format(
+      MSG_RATIO, layerLabel(label), ratio, compressedBytes, uncompressedBytes
+    ));
+  }
+
+  public static IllegalStateException expandFailed(File in, File out, String label, IOException cause) {
+    return new IllegalStateException(format(MSG_IO, in, out, layerLabel(label)), cause);
   }
 
   public FgOciLimits limits() {
@@ -46,7 +74,7 @@ public final class FgOciExpansion {
 
   public void checkLayerCount(int totalLayers) {
     if (totalLayers < 0 || totalLayers > limits.maxLayers()) {
-      throw new IllegalStateException(format(MSG_LAYER_COUNT, totalLayers, limits.maxLayers()));
+      throw layerCountExceeded(totalLayers, limits.maxLayers());
     }
   }
 
@@ -66,20 +94,15 @@ public final class FgOciExpansion {
           continue;
         }
         if (len > layerLimit - produced) {
-          throw new IllegalStateException(format(
-            MSG_LAYER_BYTES, layerLabel(label), cappedAdd(produced, len), layerLimit
-          ));
+          throw layerBytesExceeded(label, cappedAdd(produced, len), layerLimit);
         }
         if (len > remainingTotal - produced) {
-          throw new IllegalStateException(format(
-            MSG_TOTAL_BYTES, layerLabel(label), cappedAdd(produced, len), limits.maxTotalBytes()
-          ));
+          throw totalBytesExceeded(label, cappedAdd(produced, len), limits.maxTotalBytes());
         }
         if (len > maxByRatio - produced) {
-          throw new IllegalStateException(format(
-            MSG_RATIO, layerLabel(label), limits.maxCompressionRatio(), in.length(),
-            cappedAdd(produced, len)
-          ));
+          throw ratioExceeded(
+            label, limits.maxCompressionRatio(), in.length(), cappedAdd(produced, len)
+          );
         }
         bos.write(buffer, 0, len);
         produced += len;
@@ -88,7 +111,7 @@ public final class FgOciExpansion {
       return produced;
     } catch (IOException e) {
       deletePartial(out, e);
-      throw new IllegalStateException(format(MSG_IO, in, out, layerLabel(label)), e);
+      throw expandFailed(in, out, label, e);
     } catch (RuntimeException e) {
       deletePartial(out, e);
       throw e;

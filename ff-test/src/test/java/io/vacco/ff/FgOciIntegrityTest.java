@@ -413,5 +413,14 @@ public class FgOciIntegrityTest {
       assertEquals(1, fetches.get());
       assertNull(FgDockerIo.verifyBlob(store.blobFile(d), d, data.length));
     });
+
+    it("builds digest exceptions through named factories", () -> {
+      var missing = FgOciStore.missingDigest();
+      assertEquals(IllegalArgumentException.class, missing.getClass());
+      assertEquals("Missing OCI digest", missing.getMessage());
+      assertEquals("Malformed OCI digest: [bad]", FgOciStore.malformedDigest("bad").getMessage());
+      assertEquals("Unsupported OCI digest algorithm: [md5]", FgOciStore.unsupportedDigestAlgorithm("md5").getMessage());
+      assertEquals("Malformed OCI digest length: [sha256:a]", FgOciStore.malformedDigestLength("sha256:a").getMessage());
+    });
   }
 }

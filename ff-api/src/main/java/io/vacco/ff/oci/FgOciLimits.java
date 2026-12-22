@@ -16,17 +16,33 @@ public record FgOciLimits(int maxLayers, long maxLayerBytes, long maxTotalBytes,
 
   public FgOciLimits {
     if (maxLayers <= 0) {
-      throw new IllegalArgumentException(format(MSG_MAX_LAYERS, maxLayers));
+      throw invalidMaxLayers(maxLayers);
     }
     if (maxLayerBytes <= 0) {
-      throw new IllegalArgumentException(format(MSG_MAX_LAYER_BYTES, maxLayerBytes));
+      throw invalidMaxLayerBytes(maxLayerBytes);
     }
     if (maxTotalBytes <= 0) {
-      throw new IllegalArgumentException(format(MSG_MAX_TOTAL_BYTES, maxTotalBytes));
+      throw invalidMaxTotalBytes(maxTotalBytes);
     }
     if (maxCompressionRatio <= 0) {
-      throw new IllegalArgumentException(format(MSG_MAX_COMPRESSION_RATIO, maxCompressionRatio));
+      throw invalidMaxCompressionRatio(maxCompressionRatio);
     }
+  }
+
+  public static IllegalArgumentException invalidMaxLayers(int maxLayers) {
+    return new IllegalArgumentException(format(MSG_MAX_LAYERS, maxLayers));
+  }
+
+  public static IllegalArgumentException invalidMaxLayerBytes(long maxLayerBytes) {
+    return new IllegalArgumentException(format(MSG_MAX_LAYER_BYTES, maxLayerBytes));
+  }
+
+  public static IllegalArgumentException invalidMaxTotalBytes(long maxTotalBytes) {
+    return new IllegalArgumentException(format(MSG_MAX_TOTAL_BYTES, maxTotalBytes));
+  }
+
+  public static IllegalArgumentException invalidMaxCompressionRatio(long maxCompressionRatio) {
+    return new IllegalArgumentException(format(MSG_MAX_COMPRESSION_RATIO, maxCompressionRatio));
   }
 
   public static FgOciLimits defaults() {

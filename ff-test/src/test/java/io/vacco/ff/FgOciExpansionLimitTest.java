@@ -167,5 +167,14 @@ public class FgOciExpansionLimitTest {
       assertThrows(IllegalArgumentException.class, () -> new FgOciLimits(1, 1, 0, 1));
       assertThrows(IllegalArgumentException.class, () -> new FgOciLimits(1, 1, 1, 0));
     });
+
+    it("builds expansion and limit exceptions through named factories", () -> {
+      var count = FgOciExpansion.layerCountExceeded(3, 2);
+      assertEquals("OCI image has 3 layers, limit 2", count.getMessage());
+      var layer = FgOciExpansion.layerBytesExceeded("layer-0", 5, 4);
+      assertTrue(layer.getMessage().contains("per-layer limit"));
+      assertEquals("Missing OCI limits", FgOciExpansion.missingLimits().getMessage());
+      assertEquals("OCI maxLayers must be positive: 0", FgOciLimits.invalidMaxLayers(0).getMessage());
+    });
   }
 }
