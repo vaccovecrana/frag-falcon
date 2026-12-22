@@ -88,9 +88,10 @@ GET    /api/v1/host             hypervisor host name (browser tab title)
 - **entrypoint / command** follow Docker semantics: a service `entrypoint`
   replaces the image `Entrypoint`; a service `command` replaces the image `Cmd`
   while keeping the image `Entrypoint`.
-- **restart**: `always | unless-stopped | on-failure | no` (default
-  `unless-stopped`). `on-failure` is treated as `always` — the supervisor has no
-  exit code, only process liveness.
+- **restart**: `always | unless-stopped | on-failure | no`. When omitted or blank,
+  the service is not restarted automatically (same as `no`); the UI's new-stack
+  template preselects `unless-stopped`, which is saved explicitly. `on-failure` is
+  treated as `always` — the supervisor has no exit code, only process liveness.
 - **Start failure and rollback**: if the launcher cannot be spawned or does
   not publish its process name before discovery times out, start throws an
   actionable error naming the VM and log path, removes any TAP it created for

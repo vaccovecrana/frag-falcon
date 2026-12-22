@@ -69,7 +69,8 @@ libkrun opens the TAP by name with `TUNSETIFF`. If the launcher also holds the
 tap open (e.g. to keep carrier up), libkrun gets `EBUSY`. The tap must be
 created **persistent** by a separate privileged step, with its fd closed, before
 the VM starts. That's why the launcher has `--tap-up`/`--tap-down` utility modes
-and production lets the (root) hypervisor own the tap lifecycle.
+and production lets the service hypervisor (running as the unprivileged service
+user with systemd `AmbientCapabilities=CAP_NET_ADMIN`) own the tap lifecycle.
 
 The launcher also cleans up its own TAP on exit, because it cannot otherwise:
 libkrun `_exit()`s the process on guest exit (§2), so no `atexit` handler runs.
@@ -144,8 +145,7 @@ A process that gains file capabilities has `dumpable=0`, so
 `/proc/<pid>/environ` is root-only. Our `/proc` VM re-discovery can't read it as
 a normal user. The launcher sets its process name to the VM id
 (`prctl(PR_SET_NAME)`), and `FgProc.pidOf` matches on `/proc/<pid>/comm`
-(no environment fallback).
-(falling back to `environ`, which works for the root hypervisor).
+only; `FgProc.matchesVm` reads only `comm` (no environment fallback).
 
 ---
 
@@ -199,11 +199,14 @@ already has `CAP_CHOWN`, so the root path only enters a mount namespace. Notes:
 
 ---
 
-## 7. `ETXTBSY` when spawning the extracted launcher
+## 7. `ETXTBSY` when spawning an extracted launcher (historical)
 
-Writing the launcher resource to disk with an unclosed `OutputStream` leaves the
-file open for writing, so `execve` fails with `Text file busy`. Always close the
-output stream before spawning (`FgProc`/`FgJni` do).
+Earlier builds extracted the launcher resource to disk; writing it with an
+unclosed `OutputStream` left the file open for writing, so `execve` failed with
+`Text file busy`. Current builds ship native artifacts flat beside `flc` and
+resolve them through `FgNative` without resource extraction, so this is no longer
+part of the launch path. The general rule still applies to any executable written
+at runtime: close the output stream before executing it.
 
 ---
 
@@ -213,7 +216,9 @@ output stream before spawning (`FgProc`/`FgJni` do).
 newly attached port forwards — covered by the 8 s DHCP retry window above. It
 runs `dnsmasq` on `:67`, so no extra DHCP server is needed. `docker0` has **no**
 DHCP server and is unsuitable. Tests require `cap_net_admin` on the launcher
-(`ff-jni/setup-caps.sh`); otherwise the network test no-ops.
+(`sudo bash ff-jni/setup-caps.sh`); the boot/network tests hard-require the full
+platform and fail when it is missing (see §17). Build-only runs exclude
+privileged tests with `-PskipPrivilegedTests`.
 
 ---
 
@@ -267,6 +272,9 @@ must never be exposed publicly; run it behind a private LAN segment or a VPN.
 - `ports` and `networks` are **ignored**. Each VM gets its own bridge IP, so it
   owns its port space; the UI renders the ports the OCI image declares
   (`ExposedPorts`). Publishing/NAT is the operator's concern.
+- `restart` omitted or blank means no automatic restart (same as `no`). The UI's
+  new-stack template explicitly selects `unless-stopped`; it is stored only when
+  set.
 - `restart: on-failure` is treated as `always`: the supervisor polls `/proc`
   (single mechanism for fresh and re-adopted VMs) and has no exit code.
 - A VM's id is `toHex((stackId + serviceId).hashCode())` (no bookkeeping);
@@ -310,8 +318,8 @@ must never be exposed publicly; run it behind a private LAN segment or a VPN.
   working directory must exist in the image rootfs or volume mount path, or
   service start fails with an explicit error. This validation runs in
   `FgVmSvc.validateWorkingDir` and in `fg_vmm` before boot.
-- **Stack definitions are validated before they are saved or started**
-  (`FgValid`, yavi-based rules). The rules enforce: a valid stack id; a non-empty
+- **Stack definitions are validated before they are saved or started** in Java
+  by `FgValid`. The rules enforce: a valid stack id; a non-empty
   service map; per service a non-blank valid image reference with an explicit
   registry host (see above), a
   known `restart` policy, absolute non-blank `working_dir`, well-formed volumes
@@ -408,10 +416,10 @@ containers ship their own telemetry).
 
 ## 14. Packaging: flat layout, rootless by design
 
-The release is a flat `tar.gz`: the GraalVM native `ff-app` plus `fg_vmm` and the
-libkrun shared objects in the same directory. At runtime the executable resolves
-that directory via `/proc/self/exe` (override with `FF_NATIVE_DIR`); there is no
-resource extraction.
+The release is a flat `tar.gz`: the GraalVM native `flc` plus `fg_vmm`,
+`fg_usermap`, `fg_jni.so` and the libkrun shared objects in the same directory.
+At runtime the executable resolves that directory via `/proc/self/exe` (override
+with `FF_NATIVE_DIR`); there is no resource extraction.
 
 The hypervisor runs **unprivileged**. Privilege is delegated to the OS once
 (see `deploy/setup.sh` and `deploy/flc.service`):
@@ -428,12 +436,13 @@ The hypervisor runs **unprivileged**. Privilege is delegated to the OS once
 - the VM storage dir is mounted `nosuid,nodev,noexec` host-wide (fstab/.mount).
 
 **The hypervisor refuses to start without it.** `FgContext.init()` checks
-`CAP_NET_ADMIN` up front (via `FgNetCap`: the process effective set, or the
-`cap_net_admin` file capability on `fg_vmm`) and aborts with an actionable error
-if absent — a launcher that cannot create TAPs cannot run any stack. This
-replaces the previous behavior where a missing capability caused the supervisor
-to retry a doomed start in a loop. A failed start now also clears the service's
-monitor, so `restart:` governs post-success exits only.
+`CAP_NET_ADMIN` up front (via `FgNetCap`: the process effective set from systemd
+`AmbientCapabilities` or root, or the development/test `cap_net_admin` file
+capability on `fg_vmm`) and aborts with an actionable error if absent — a launcher
+that cannot create TAPs cannot run any stack. This replaces the previous behavior
+where a missing capability caused the supervisor to retry a doomed start in a loop.
+A failed start now also clears the service's monitor, so `restart:` governs
+post-success exits only.
 
 **Namespaces + KVM.** Every unprivileged VM launcher enters a user+mount
 namespace (`unshare(CLONE_NEWUSER|CLONE_NEWNS)`) and immediately maps the service
@@ -489,8 +498,9 @@ The model has three consequences:
 
 ## 16. API error contract: `RvResult` envelopes
 
-Every REST endpoint returns a **JSON body on both success and failure** — a
-`RvResult` subclass defined under `ff-api/.../api/result/` (e.g.
+Every REST endpoint returns a **JSON body on both success and failure** — an
+`RvResult` subclass defined in package `io.vacco.ff.dto` at
+`ff-api/src/main/java/io/vacco/ff/dto/` (e.g.
 `FgStackListResult { List<FgStackStatus> stacks }`). On failure the same DTO is
 returned with `error` set and, for validation failures, `validations` populated
 (`RvValidation`: `key` + `params` + optional `name`). This is why there is no
@@ -608,7 +618,7 @@ restarts use the new unit and preserve them. Existing manual installs should add
 `systemctl daemon-reload`.
 
 The host JVM only **spawns** the launcher (`posix_spawn` via
-`FgProc.spawn`/`FgProcess.spawnProcess`); it never forks and never daemonizes.
+`FgProc.spawn`/`FgJni.spawnProcess`); it never forks and never daemonizes.
 It does not learn the launcher pid from the spawn call (there is no pid
 handshake) — discovery is always `/proc` by name. `FgVmSvc.start` waits (bounded
 poll) for `FgProc.pidOf(vmid)` to appear, since `/proc` is not populated until
