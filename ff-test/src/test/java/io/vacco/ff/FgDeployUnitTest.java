@@ -5,11 +5,9 @@ import j8spec.junit.J8SpecRunner;
 import org.junit.runner.RunWith;
 
 import java.nio.file.Files;
-import java.nio.file.Path;
 
 import static j8spec.J8Spec.it;
 import static org.junit.Assert.assertFalse;
-import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
 
 @DefinedOrder
@@ -17,12 +15,7 @@ import static org.junit.Assert.assertTrue;
 public class FgDeployUnitTest {
 
   private static String read(String relative) throws Exception {
-    var dir = Path.of(System.getProperty("user.dir")).toAbsolutePath();
-    while (dir != null && !Files.isDirectory(dir.resolve("deploy"))) {
-      dir = dir.getParent();
-    }
-    assertNotNull("expected repository root containing deploy/", dir);
-    return Files.readString(dir.resolve(relative));
+    return Files.readString(FgTest.repoRoot().resolve(relative));
   }
 
   private static String serviceSection(String unit) {

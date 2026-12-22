@@ -25,21 +25,12 @@ public class FgUsermapTest {
   private record Run(int code, String output) {
   }
 
-  private static Path repoRoot() {
-    var dir = Path.of(System.getProperty("user.dir")).toAbsolutePath();
-    while (dir != null && !Files.isDirectory(dir.resolve("ff-jni"))) {
-      dir = dir.getParent();
-    }
-    assertNotNull("expected repository root containing ff-jni", dir);
-    return dir;
-  }
-
   private static synchronized File fixtureBinary() {
     try {
       var outDir = FgTest.freshDir("usermap-fixture");
-      var source = repoRoot().resolve("ff-test/src/test/resources/io/vacco/ff/fg_usermap_fixture.c");
-      var nsmap = repoRoot().resolve("ff-jni/src/fg/fg_nsmap.c");
-      var include = repoRoot().resolve("ff-jni/src/fg");
+      var source = FgTest.repoRoot().resolve("ff-test/src/test/resources/io/vacco/ff/fg_usermap_fixture.c");
+      var nsmap = FgTest.repoRoot().resolve("ff-jni/src/fg/fg_nsmap.c");
+      var include = FgTest.repoRoot().resolve("ff-jni/src/fg");
       var binary = new File(outDir, "fg_usermap_fixture");
       if (binary.isFile()) {
         return binary;

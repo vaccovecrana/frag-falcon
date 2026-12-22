@@ -1,5 +1,7 @@
 package io.vacco.ff.schema;
 
+import io.vacco.ff.service.FgVolumeValid;
+
 import java.util.Objects;
 
 /**
@@ -23,11 +25,6 @@ public class FgVolume {
    * Parses a compose-style volume spec: {@code HOST:GUEST[:ro]}.
    */
   public static FgVolume parse(String spec) {
-    var parts = spec.split(":");
-    if (parts.length < 2) {
-      throw new IllegalArgumentException("Invalid volume spec (expected HOST:GUEST[:ro]): " + spec);
-    }
-    var readOnly = parts.length > 2 && parts[2].equals("ro");
-    return of(parts[0], parts[1], readOnly);
+    return FgVolumeValid.parse(spec);
   }
 }

@@ -22,6 +22,12 @@ public class FgVmIdTest {
       assertTrue(!a.isEmpty() && a.length() <= 8);
     });
 
+    it("uses the shared TAP and MAC prefix constants", () -> {
+      assertTrue(FgVmId.tapName("deadbeef").startsWith(FgVmId.TAP_PREFIX));
+      assertTrue(FgVmId.macString("deadbeef").startsWith(FgVmId.MAC_PREFIX + ":"));
+      assertTrue(FgVmId.tapName("deadbeef").length() <= FgVmId.MAX_INTERFACE_NAME_LEN);
+    });
+
     it("produces tap names and vm ids within the 15-char limit", () -> {
       assertTrue(FgVmId.tapName("deadbeef").length() <= 15);
       assertTrue(FgVmId.tapName("deadbeef").startsWith("ff"));

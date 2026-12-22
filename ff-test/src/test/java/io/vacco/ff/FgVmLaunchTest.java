@@ -14,6 +14,7 @@ import java.util.List;
 import static j8spec.J8Spec.it;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertTrue;
 
 /**
  * Regression: an OCI image whose config carries an empty {@code WorkingDir}
@@ -102,6 +103,14 @@ public class FgVmLaunchTest {
       }
       assertEquals(1, count);
       assertEquals("/workspace", value);
+    });
+
+    it("emits the default log-line cap", () -> {
+      var vm = vmWith(null);
+      var args = FgVmLaunch.args(vm, new File("/tmp/none"));
+      int i = args.indexOf("--log-lines");
+      assertTrue(i >= 0);
+      assertEquals(Integer.toString(FgVmLaunch.LOG_LINES_DEFAULT), args.get(i + 1));
     });
 
     it("emits the full command from entrypoint + cmd", () -> {

@@ -32,6 +32,15 @@ public final class FgImageRef {
     return new IllegalArgumentException(message + ": " + source);
   }
 
+  public static boolean isValid(String source) {
+    try {
+      parse(source);
+      return true;
+    } catch (IllegalArgumentException e) {
+      return false;
+    }
+  }
+
   public static FgImageRef parse(String source) {
     if (source == null || source.isEmpty()) {
       throw invalid("Image reference is missing", String.valueOf(source));

@@ -25,6 +25,16 @@
 #include "../fg/fg_nsmap.h"
 
 #define MAX_ITEMS 4096
+#define FG_LOG_LINES_DEFAULT 4096
+#define FG_LOG_LINES_MAX (1 << 20)
+#define FG_VCPUS_MIN 1
+#define FG_VCPUS_MAX 64
+#define FG_RAM_MIB_MIN 128
+#define FG_RAM_MIB_MAX 65536
+#define FG_MAC_PREFIX_0 0x52
+#define FG_MAC_PREFIX_1 0x54
+#define FG_MAC_PREFIX_2 0x00
+#define FG_PATH_MAX 4096
 
 /* virtio-net feature bits accepted for the TAP backend (see chroot_vm.c). */
 #define FG_COMPAT_NET_FEATURES ((1u << 0) | (1u << 1) | (1u << 7) | (1u << 10) | (1u << 11) | (1u << 14))
@@ -50,7 +60,7 @@ static const char *rm_tree_path = NULL;
 static int dhcp_enabled = 1;
 static int foreground = 0;
 static const char *log_file = NULL;
-static int log_lines = 4096;
+static int log_lines = FG_LOG_LINES_DEFAULT;
 static unsigned char guest_mac[6];
 static int mac_set = 0;
 
@@ -66,6 +76,100 @@ static int command_count = 0;
 static void die(const char *msg) {
     fprintf(stderr, "[fg-vmm] %s\n", msg);
     exit(125);
+}
+
+static int parse_int_range(const char *opt, const char *value, int min, int max) {
+    char *end = NULL;
+    errno = 0;
+    long v = strtol(value, &end, 10);
+    if (errno != 0 || end == value || *end != '\0' || v < min || v > max) {
+        fprintf(stderr, "[fg-vmm] invalid %s value '%s' (expected %d..%d)\n",
+                opt, value, min, max);
+        exit(125);
+    }
+    return (int) v;
+}
+
+static int has_control_char(const char *s) {
+    for (const unsigned char *p = (const unsigned char *) s; *p; p++) {
+        if (*p < 0x20 || *p == 0x7f) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+static int has_dotdot_segment(const char *path) {
+    const char *p = path;
+    while (*p) {
+        while (*p == '/') {
+            p++;
+        }
+        const char *start = p;
+        while (*p && *p != '/') {
+            p++;
+        }
+        if ((size_t) (p - start) == 2 && start[0] == '.' && start[1] == '.') {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+static void require_guest_path(const char *opt, const char *path) {
+    if (path == NULL || path[0] != '/' || strlen(path) >= FG_PATH_MAX
+        || has_control_char(path) || has_dotdot_segment(path)) {
+        fprintf(stderr,
+                "[fg-vmm] invalid %s '%s' (must be an absolute path under %d bytes without '..' or control characters)\n",
+                opt, path != NULL ? path : "", FG_PATH_MAX);
+        exit(125);
+    }
+}
+
+static int is_root_guest_path(const char *path) {
+    const char *p = path;
+    while (*p) {
+        while (*p == '/') {
+            p++;
+        }
+        if (*p == '\0') {
+            break;
+        }
+        const char *start = p;
+        while (*p && *p != '/') {
+            p++;
+        }
+        if (!((size_t) (p - start) == 1 && start[0] == '.')) {
+            return 0;
+        }
+    }
+    return 1;
+}
+
+static void require_volume_guest(const char *guest) {
+    require_guest_path("--volume guest", guest);
+    if (is_root_guest_path(guest)) {
+        fprintf(stderr, "[fg-vmm] invalid --volume guest path '%s' (must not be root)\n", guest);
+        exit(125);
+    }
+}
+
+static void require_volume_host(const char *host) {
+    struct stat st;
+    if (host == NULL || host[0] != '/' || strlen(host) >= FG_PATH_MAX || has_control_char(host)) {
+        fprintf(stderr,
+                "[fg-vmm] invalid --volume host path '%s' (must be an absolute path without control characters)\n",
+                host != NULL ? host : "");
+        exit(125);
+    }
+    if (stat(host, &st) != 0) {
+        fprintf(stderr, "[fg-vmm] invalid --volume host path '%s': %s\n", host, strerror(errno));
+        exit(125);
+    }
+    if (!S_ISDIR(st.st_mode)) {
+        fprintf(stderr, "[fg-vmm] invalid --volume host path '%s' (not a directory)\n", host);
+        exit(125);
+    }
 }
 
 static void check_result(KrunResult result, const char *what) {
@@ -265,8 +369,8 @@ static void setup_volume_mounts(void) {
     for (int i = 0; i < volume_count; i++) {
         const volume_t *v = &volumes[i];
         char rel[4096];
-        snprintf(rel, sizeof(rel), "%s", v->guest[0] == '/' ? v->guest + 1 : v->guest);
-        if (rel[0] == '\0') {
+        int n = snprintf(rel, sizeof(rel), "%s", v->guest[0] == '/' ? v->guest + 1 : v->guest);
+        if (n < 0 || (size_t) n >= sizeof(rel) || rel[0] == '\0') {
             fprintf(stderr, "[fg-vmm] invalid volume guest path\n");
             exit(125);
         }
@@ -303,7 +407,11 @@ static void check_workdir(void) {
         exit(125);
     }
     char rel[4096];
-    snprintf(rel, sizeof(rel), "%s", workdir[0] == '/' ? workdir + 1 : workdir);
+    int n = snprintf(rel, sizeof(rel), "%s", workdir[0] == '/' ? workdir + 1 : workdir);
+    if (n < 0 || (size_t) n >= sizeof(rel)) {
+        fprintf(stderr, "[fg-vmm] working directory path too long\n");
+        exit(125);
+    }
     int fd = fg_open_in_root((int) root_fd, rel[0] ? rel : ".", O_PATH | O_DIRECTORY, 0);
     close((int) root_fd);
     if (fd < 0) {
@@ -452,7 +560,7 @@ static void setup_log_ring(const char *path, int max_lines) {
         return;
     }
     log_file = strdup(path);
-    log_lines = max_lines > 0 ? max_lines : 4096;
+    log_lines = max_lines > 0 ? max_lines : FG_LOG_LINES_DEFAULT;
     log_ring = calloc((size_t) log_lines, sizeof(char *));
     if (log_file == NULL || log_ring == NULL) {
         return;
@@ -551,11 +659,12 @@ static void parse_args(int argc, char **argv) {
         } else if (strcmp(a, "--tag") == 0 && i + 1 < argc) {
             rootfs_tag = argv[++i];
         } else if (strcmp(a, "--vcpus") == 0 && i + 1 < argc) {
-            vcpus = atoi(argv[++i]);
+            vcpus = parse_int_range("--vcpus", argv[++i], FG_VCPUS_MIN, FG_VCPUS_MAX);
         } else if (strcmp(a, "--ram") == 0 && i + 1 < argc) {
-            ram_mib = atoi(argv[++i]);
+            ram_mib = parse_int_range("--ram", argv[++i], FG_RAM_MIB_MIN, FG_RAM_MIB_MAX);
         } else if (strcmp(a, "--workdir") == 0 && i + 1 < argc) {
             workdir = argv[++i];
+            require_guest_path("--workdir", workdir);
         } else if (strcmp(a, "--tap") == 0 && i + 1 < argc) {
             tap_name = argv[++i];
         } else if (strcmp(a, "--vm-id") == 0 && i + 1 < argc) {
@@ -580,7 +689,7 @@ static void parse_args(int argc, char **argv) {
         } else if (strcmp(a, "--log-file") == 0 && i + 1 < argc) {
             log_file = argv[++i];
         } else if (strcmp(a, "--log-lines") == 0 && i + 1 < argc) {
-            log_lines = atoi(argv[++i]);
+            log_lines = parse_int_range("--log-lines", argv[++i], 1, FG_LOG_LINES_MAX);
         } else if (strcmp(a, "--env") == 0 && i + 1 < argc) {
             if (env_count >= MAX_ITEMS) die("too many env vars");
             envs[env_count++] = argv[++i];
@@ -597,8 +706,13 @@ static void parse_args(int argc, char **argv) {
             int read_only = 0;
             if (ro != NULL) {
                 *ro++ = '\0';
-                read_only = strcmp(ro, "ro") == 0;
+                if (strchr(ro, ':') != NULL || strcmp(ro, "ro") != 0) {
+                    die("invalid --volume mode (only 'ro' is supported)");
+                }
+                read_only = 1;
             }
+            require_volume_host(host);
+            require_volume_guest(guest);
             volumes[volume_count].host = host;
             volumes[volume_count].guest = guest;
             volumes[volume_count].read_only = read_only;
@@ -737,9 +851,9 @@ int main(int argc, char **argv) {
             vm_id ? vm_id : "-", rootfs_dir, vcpus, ram_mib);
 
     if (!mac_set) {
-        guest_mac[0] = 0x52;
-        guest_mac[1] = 0x54;
-        guest_mac[2] = 0x00;
+        guest_mac[0] = FG_MAC_PREFIX_0;
+        guest_mac[1] = FG_MAC_PREFIX_1;
+        guest_mac[2] = FG_MAC_PREFIX_2;
         unsigned v = (unsigned) getpid();
         guest_mac[3] = (v >> 16) & 0xff;
         guest_mac[4] = (v >> 8) & 0xff;

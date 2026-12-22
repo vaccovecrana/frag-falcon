@@ -32,6 +32,10 @@ static long monotonic_ms(void) {
     return ts.tv_sec * 1000L + ts.tv_nsec / 1000000L;
 }
 
+static int valid_if_name(const char *name) {
+    return name != NULL && name[0] != '\0' && strlen(name) < IFNAMSIZ;
+}
+
 static int fail_tap(int fd, int sock, const char *if_name, int err) {
     if (sock >= 0) {
         close(sock);
@@ -49,6 +53,9 @@ int create_tap_device(const char *if_name) {
     int err;
     int saved;
 
+    if (!valid_if_name(if_name)) {
+        return -EINVAL;
+    }
     int fd = open("/dev/net/tun", O_RDWR);
     if (fd < 0) {
         saved = errno;
@@ -248,7 +255,7 @@ int delete_tap_device_index(int ifindex) {
 }
 
 int delete_tap_device(const char *if_name) {
-    if (if_name == NULL || if_name[0] == '\0') {
+    if (!valid_if_name(if_name)) {
         return -EINVAL;
     }
     int ifindex = tap_ifindex(if_name);
@@ -277,6 +284,9 @@ int is_tap_attached_to_bridge(const char *if_name, const char *br_name) {
     char path[256];
     struct dirent *entry;
     DIR *dp;
+    if (!valid_if_name(if_name) || !valid_if_name(br_name)) {
+        return -1;
+    }
     snprintf(path, sizeof(path), "/sys/class/net/%s/brif", br_name);
     dp = opendir(path);
     if (dp == NULL) {
@@ -297,6 +307,9 @@ int attach_tap_to_bridge(const char *if_name, const char *br_name) {
     int sockfd;
     struct ifreq ifr;
 
+    if (!valid_if_name(if_name) || !valid_if_name(br_name)) {
+        return -EINVAL;
+    }
     sockfd = socket(AF_UNIX, SOCK_DGRAM, 0);
     if (sockfd < 0) {
         perror("Socket creation failed");

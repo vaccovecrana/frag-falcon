@@ -1,0 +1,7 @@
+app flc
+built fg_jni.so
+built fg_vmm
+built fg_usermap
+vendored libkrun.so.2
+vendored libkrun_init.so.0
+vendored libkrunfw.so.6
