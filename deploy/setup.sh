@@ -218,7 +218,7 @@ systemd_unquote_value() {
 
 write_unit() {
   local install_q vm_q oci_q host_q exe_q
-  install_q="$(systemd_quote_value "$install_dir")"
+  install_q="$(systemd_escape "$install_dir" 0)"
   vm_q="$(systemd_quote_arg "--vm-dir=$vm_dir")"
   oci_q="$(systemd_quote_arg "--oci-dir=$oci_dir")"
   host_q="$(systemd_quote_arg "--api-host=$api_host")"

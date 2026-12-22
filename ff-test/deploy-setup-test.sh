@@ -420,7 +420,7 @@ assert_contains "$(cat "$tmp/out-host")" "control characters" "host validation e
   write_unit
   cat "$target_unit" > "$tmp/unit-new"
 )
-assert_contains "$(cat "$tmp/unit-new")" 'WorkingDirectory="/opt/flc/a%%b"' "WorkingDirectory not quoted/escaped"
+assert_contains "$(cat "$tmp/unit-new")" 'WorkingDirectory=/opt/flc/a%%b' "WorkingDirectory not escaped"
 assert_contains "$(cat "$tmp/unit-new")" 'ExecStart="/opt/flc/a%%b/flc"' "ExecStart executable not quoted/escaped"
 assert_contains "$(cat "$tmp/unit-new")" '"--vm-dir=/var/lib/flc/vm"' "ExecStart vm-dir not quoted"
 assert_contains "$(cat "$tmp/unit-new")" '"--api-port=7070"' "ExecStart api-port not quoted"
@@ -442,7 +442,7 @@ assert_eq "8080" "$(unit_exec_option "$old_exec" api-port)" "old unit api-port p
 new_exec="$(sed -n 's/^ExecStart=//p' "$tmp/unit-new" | head -1)"
 assert_eq "/var/lib/flc/vm" "$(unit_exec_option "$new_exec" vm-dir)" "new quoted unit vm-dir parse failed"
 assert_eq "7070" "$(unit_exec_option "$new_exec" api-port)" "new quoted unit api-port parse failed"
-assert_eq "/opt/flc/a%b" "$(unit_setting "$tmp/unit-new" WorkingDirectory)" "new quoted WorkingDirectory unquote failed"
+assert_eq "/opt/flc/a%b" "$(unit_setting "$tmp/unit-new" WorkingDirectory)" "new escaped WorkingDirectory unquote failed"
 
 # --- #40: reference systemd unit matches generated default template ---------
 
