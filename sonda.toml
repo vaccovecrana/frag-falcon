@@ -1,0 +1,128 @@
+# sonda configuration
+
+[scan]
+exclude = ["**/node_modules/**", "**/dist/**", "**/build/**", "**/vendor/**", "**/*.min.js"]
+max_file_size_kb = 1024
+skip_minified = true
+skip_generated = true
+file_timeout_secs = 10
+git_timeout_secs = 120
+new_code = "auto"
+
+[rules]
+enabled = []
+disabled = [
+  "java/wildcard-import",
+  "java/constant-name",
+  "java/names-differ-by-case",
+  "java/utility-class-constructor",
+  "js/unknown-dom-property",
+  "java/logger-format",
+]
+
+[[rules.ignore]]
+paths = ["ff-test/**"]
+rules = [
+  "java/lambda-too-long",
+  "java/duplicated-string",
+  "java/octal-literal",
+  "java/generic-exception-thrown",
+  "java/assertion-argument-order",
+  "java/try-fail-catch",
+  "java/lambda-single-statement-block",
+  "java/throwable-caught",
+  "java/empty-catch",
+  "java/files-exists",
+  "java/anonymous-class-too-long",
+  "java/close-in-finally",
+  "java/set-accessible",
+  "java/hardcoded-path",
+  "java/hardcoded-ip",
+  "java/empty-method",
+  "java/logger-field",
+]
+
+[[rules.ignore]]
+paths = ["ff-api/src/main/java/io/vacco/ff/FgMain.java"]
+rules = ["java/system-out", "java/system-exit"]
+
+[[rules.ignore]]
+paths = ["ff-api/src/main/java/io/vacco/ff/service/FgOptions.java"]
+rules = ["java/public-static-not-final"]
+
+[[rules.ignore]]
+paths = ["ff-api/src/main/java/io/vacco/ff/schema/**"]
+rules = ["java/field-name"]
+
+[[rules.ignore]]
+paths = ["ff-api/src/main/java/io/vacco/ff/service/FgServiceValid.java"]
+rules = ["java/too-many-fields"]
+
+[[rules.ignore]]
+paths = ["ff-ui/test/**", "ff-ui/tools/**"]
+rules = [
+  "js/no-console",
+  "js/find-for-existence",
+  "js/top-level-await",
+  "js/regex-polynomial-backtracking",
+]
+
+[[rules.ignore]]
+paths = ["ff-ui/src/index.tsx"]
+rules = ["js/deprecated-api", "js/deprecated-react-api"]
+
+[[rules.ignore]]
+paths = ["ff-ui/src/components/FfLogViewer.tsx"]
+rules = ["js/regex-control-characters"]
+
+[[rules.ignore]]
+paths = ["ff-ui/src/rpc.ts"]
+rules = ["ts/no-explicit-any"]
+
+[rules.severity]
+"java/duplicated-string" = "minor"
+"common/cognitive-complexity" = "major"
+"cpp/nesting-depth" = "minor"
+"java/log-argument-concatenation" = "minor"
+"js/function-nesting" = "minor"
+
+[thresholds]
+cognitive_complexity = 20
+function_lines = 80
+
+[duplication]
+min_tokens = 100
+min_lines = 10
+
+[duplication.fuzzy]
+enabled = true
+min_similarity_bps = 8000
+normalization = "identifiers_and_literals"
+same_file = false
+min_distinct_tokens = 10
+min_unique_gram_bps = 3000
+
+[[gate.conditions]]
+metric = "new_bugs"
+op = "gt"
+threshold = 0
+
+[[gate.conditions]]
+metric = "new_vulnerabilities"
+op = "gt"
+threshold = 0
+
+[[gate.conditions]]
+metric = "new_coverage"
+op = "lt"
+threshold = 80
+
+[[gate.conditions]]
+metric = "new_duplicated_lines_density"
+op = "gt"
+threshold = 3
+
+[[gate.conditions]]
+metric = "new_severe_vulnerable_dependencies"
+op = "gt"
+threshold = 0

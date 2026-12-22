@@ -20,7 +20,7 @@ import jakarta.ws.rs.core.Response;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-import java.util.function.Function;
+import java.util.function.UnaryOperator;
 
 /**
  * Stack-oriented REST controller. VMs are managed only through stack
@@ -42,7 +42,7 @@ public class FgApiHdl {
   }
 
   private static <R extends RvResult> RvResponse<R> handle(
-    Response.Status errorStatus, R body, Function<R, R> op) {
+    Response.Status errorStatus, R body, UnaryOperator<R> op) {
     try {
       return new RvResponse<R>().withStatus(Response.Status.OK).withBody(op.apply(body));
     } catch (Exception e) {

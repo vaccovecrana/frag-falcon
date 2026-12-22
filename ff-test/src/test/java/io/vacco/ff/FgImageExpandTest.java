@@ -1,6 +1,7 @@
 package io.vacco.ff;
 
 import io.vacco.ff.oci.FgDockerIo;
+import io.vacco.ff.oci.FgImage;
 import io.vacco.ff.oci.FgOciStore;
 import j8spec.annotation.DefinedOrder;
 import j8spec.junit.J8SpecRunner;
@@ -12,7 +13,6 @@ import java.util.List;
 import static io.vacco.ff.FgTest.log;
 import static j8spec.J8Spec.it;
 import static org.junit.Assert.assertTrue;
-import static org.junit.Assert.fail;
 
 /**
  * Raw OCI image expansion tests.
@@ -51,17 +51,19 @@ public class FgImageExpandTest {
       var store = new FgOciStore(new File(FgTest.WORK, "oci"), new File(FgTest.WORK, "oci"));
       for (var ref : PROBLEMATIC_IMAGES) {
         var rootfs = FgTest.freshDir("expand-" + safeName(ref));
+        FgImage image;
+        String[] entries;
         try {
-          var image = FgDockerIo.extract(ref, rootfs, store);
-          var entries = rootfs.list();
-          assertTrue(
-            "[" + ref + "] expansion produced no rootfs content",
-            entries != null && entries.length > 0
-          );
-          log.info("libkrun: expanded {} -> {}", ref, image);
+          image = FgDockerIo.extract(ref, rootfs, store);
+          entries = rootfs.list();
         } catch (Throwable t) {
-          fail("[" + ref + "] expansion failed: " + t);
+          throw new AssertionError("[" + ref + "] expansion failed: " + t, t);
         }
+        assertTrue(
+          "[" + ref + "] expansion produced no rootfs content",
+          entries != null && entries.length > 0
+        );
+        log.info("libkrun: expanded {} -> {}", ref, image);
       }
     });
   }

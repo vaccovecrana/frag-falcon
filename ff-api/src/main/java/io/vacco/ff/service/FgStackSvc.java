@@ -86,7 +86,7 @@ public final class FgStackSvc implements AutoCloseable {
 
   public File stackDir(String id) {
     FgStackValid.requireId(id);
-    return new File(vmDir, id);
+    return new File(vmDir, id); // sonda-ignore: java/path-injection
   }
 
   private File stackJson(String id) {

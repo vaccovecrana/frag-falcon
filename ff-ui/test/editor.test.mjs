@@ -42,7 +42,8 @@ test("blocks saving invalid service names client-side", async () => {
     set.call(name, "../escape")
     name.dispatchEvent(new Event("input", {bubbles: true}))
   })
-  await new Promise((r) => setTimeout(r, 200))
+  await page.waitForFunction(() =>
+    (document.querySelector(".ff-yaml")?.value || "").includes("../escape"), {timeout: 5000})
   await page.evaluate(() =>
     [...document.querySelectorAll("button")].find((b) => b.textContent.trim() === "Save").click())
   await page.waitForSelector(".ff-error", {timeout: 5000})
@@ -61,14 +62,15 @@ test("blocks saving duplicate service names before save", async () => {
     const add = [...document.querySelectorAll("button")].find((b) => b.textContent.trim() === "+ Add service")
     add.click()
   })
-  await new Promise((r) => setTimeout(r, 200))
+  await page.waitForFunction(() => document.querySelectorAll(".ff-service-name").length === 2, {timeout: 5000})
   await page.evaluate(() => {
     const names = document.querySelectorAll(".ff-service-name")
     const set = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value").set
     set.call(names[1], "app")
     names[1].dispatchEvent(new Event("input", {bubbles: true}))
   })
-  await new Promise((r) => setTimeout(r, 200))
+  await page.waitForFunction(() =>
+    !(document.querySelector(".ff-yaml")?.value || "").includes("service-2"), {timeout: 5000})
   await page.evaluate(() =>
     [...document.querySelectorAll("button")].find((b) => b.textContent.trim() === "Save").click())
   await page.waitForSelector(".ff-error", {timeout: 5000})
@@ -88,7 +90,8 @@ test("blocks saving an empty service name", async () => {
     set.call(name, "   ")
     name.dispatchEvent(new Event("input", {bubbles: true}))
   })
-  await new Promise((r) => setTimeout(r, 200))
+  await page.waitForFunction(() =>
+    !(document.querySelector(".ff-yaml")?.value || "").includes("\n  app:"), {timeout: 5000})
   await page.evaluate(() =>
     [...document.querySelectorAll("button")].find((b) => b.textContent.trim() === "Save").click())
   await page.waitForSelector(".ff-error", {timeout: 5000})
@@ -106,7 +109,8 @@ test("surfaces a backend rejection as an error toast", async () => {
     set.call(ta, "id: e2e-toast\nbridge: nope0\nservices:\n  app:\n    image: docker.io/library/alpine:latest\n")
     ta.dispatchEvent(new Event("input", {bubbles: true}))
   })
-  await new Promise((r) => setTimeout(r, 300))
+  await page.waitForFunction(() =>
+    document.querySelector("#stack-id")?.value === "e2e-toast", {timeout: 5000})
   await page.evaluate(() =>
     [...document.querySelectorAll("button")].find((b) => b.textContent.trim() === "Save").click())
   await page.waitForSelector(".ff-toast--error", {timeout: 5000})
@@ -123,7 +127,8 @@ test("rejects a malformed service image from the backend with a mapped message",
     set.call(ta, "id: e2e-bad-image\nservices:\n  app:\n    image: Not An Image\n")
     ta.dispatchEvent(new Event("input", {bubbles: true}))
   })
-  await new Promise((r) => setTimeout(r, 300))
+  await page.waitForFunction(() =>
+    document.querySelector("#stack-id")?.value === "e2e-bad-image", {timeout: 5000})
   await page.evaluate(() =>
     [...document.querySelectorAll("button")].find((b) => b.textContent.trim() === "Save").click())
   await page.waitForSelector(".ff-toast--error", {timeout: 5000})
@@ -141,7 +146,8 @@ test("keeps the YAML editor and the form fields in sync (both directions)", asyn
     set.call(el, "docker.io/library/busybox:latest")
     el.dispatchEvent(new Event("input", {bubbles: true}))
   })
-  await new Promise((r) => setTimeout(r, 300))
+  await page.waitForFunction(() =>
+    (document.querySelector(".ff-yaml")?.value || "").includes("busybox:latest"), {timeout: 5000})
   const yaml1 = await page.$eval(".ff-yaml", (el) => el.value)
   assert.match(yaml1, /busybox:latest/)
 
@@ -152,7 +158,11 @@ test("keeps the YAML editor and the form fields in sync (both directions)", asyn
     set.call(ta, "id: synced\nservices:\n  web:\n    image: docker.io/library/nginx:latest\n")
     ta.dispatchEvent(new Event("input", {bubbles: true}))
   })
-  await new Promise((r) => setTimeout(r, 400))
+  await page.waitForFunction(() =>
+    document.querySelector("#stack-id")?.value === "synced"
+      && document.querySelector(".ff-service-name")?.value === "web"
+      && (document.querySelector(".ff-panel input[list='ff-images']")?.value || "").includes("nginx:latest"),
+  {timeout: 5000})
   const nameVal = await page.$eval(".ff-service-name", (el) => el.value)
   const imageVal = await page.$eval(".ff-panel input[list='ff-images']", (el) => el.value)
   assert.equal(nameVal, "web")
@@ -168,7 +178,8 @@ test("maps working_dir between the form and YAML", async () => {
     set.call(el, "/workspace")
     el.dispatchEvent(new Event("input", {bubbles: true}))
   })
-  await new Promise((r) => setTimeout(r, 300))
+  await page.waitForFunction(() =>
+    (document.querySelector(".ff-yaml")?.value || "").includes("working_dir: /workspace"), {timeout: 5000})
   const yaml1 = await page.$eval(".ff-yaml", (el) => el.value)
   assert.match(yaml1, /working_dir: \/workspace/)
 
@@ -178,7 +189,10 @@ test("maps working_dir between the form and YAML", async () => {
     set.call(ta, "id: wd\nservices:\n  app:\n    image: docker.io/library/alpine:latest\n    working_dir: /data\n")
     ta.dispatchEvent(new Event("input", {bubbles: true}))
   })
-  await new Promise((r) => setTimeout(r, 300))
+  await page.waitForFunction(() =>
+    document.querySelector("#stack-id")?.value === "wd"
+      && document.querySelector('.ff-panel input[placeholder="/workspace"]')?.value === "/data",
+  {timeout: 5000})
   const value = await page.$eval('.ff-panel input[placeholder="/workspace"]', (el) => el.value)
   assert.equal(value, "/data")
 
@@ -188,7 +202,8 @@ test("maps working_dir between the form and YAML", async () => {
     set.call(el, "")
     el.dispatchEvent(new Event("input", {bubbles: true}))
   })
-  await new Promise((r) => setTimeout(r, 300))
+  await page.waitForFunction(() =>
+    !/working_dir/.test(document.querySelector(".ff-yaml")?.value || ""), {timeout: 5000})
   const yaml2 = await page.$eval(".ff-yaml", (el) => el.value)
   assert.doesNotMatch(yaml2, /working_dir/)
 })

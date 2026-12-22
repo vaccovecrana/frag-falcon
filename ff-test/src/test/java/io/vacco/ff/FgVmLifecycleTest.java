@@ -16,6 +16,7 @@ import java.util.List;
 
 import static io.vacco.ff.FgTest.log;
 import static j8spec.J8Spec.it;
+import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
 
 /**
@@ -97,7 +98,7 @@ public class FgVmLifecycleTest {
 
         var valid = FgVmSvc.loadImage(vmRoot);
         log.info("libkrun: self-healed image metadata: {}", valid);
-        assertTrue(valid != null);
+        assertNotNull(valid);
         var healed = false;
         for (int i = 0; i < 100 && !healed; i++) {
           healed = FgVmSvc.logs(vmRoot).contains("m5a-heal-ok");

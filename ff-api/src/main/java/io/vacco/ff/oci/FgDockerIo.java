@@ -7,7 +7,6 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.io.*;
-import java.math.BigDecimal;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -80,10 +79,10 @@ public class FgDockerIo {
     }
   }
 
-  record FgImageConfig(String[] entryPoint, String[] cmd, FgEnvVar[] env, String workingDir, List<String> exposedPorts) {
+  record FgImageConfig(String[] entryPoint, String[] cmd, FgEnvVar[] env, String workingDir, List<String> exposedPorts) { // sonda-ignore: java/record-array-component
   }
 
-  record FgManifest(String configDigest, long configSize, String[] layerDigests, long[] layerSizes, long totalBytes) {
+  record FgManifest(String configDigest, long configSize, String[] layerDigests, long[] layerSizes, long totalBytes) { // sonda-ignore: java/record-array-component
   }
 
   public static void expand(File in, File out) {
@@ -253,17 +252,6 @@ public class FgDockerIo {
       throw FgOciManifestValid.fieldType(field, context, "an object");
     }
     return element.getAsJsonObject();
-  }
-
-  private static JsonArray requireArray(JsonObject parent, String field, String context) {
-    var element = parent.get(field);
-    if (element == null || element.isJsonNull()) {
-      throw FgOciManifestValid.missingField(field, context);
-    }
-    if (!element.isJsonArray()) {
-      throw FgOciManifestValid.fieldType(field, context, "an array");
-    }
-    return element.getAsJsonArray();
   }
 
   private static String requireString(JsonObject parent, String field, String context) {

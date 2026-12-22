@@ -3,7 +3,6 @@ package io.vacco.ff.service;
 import com.google.gson.Gson;
 import io.vacco.ff.FgTest;
 import io.vacco.ff.schema.FgServiceStatus;
-import io.vacco.ff.schema.FgStack;
 import io.vacco.ff.schema.FgStackState;
 import io.vacco.ff.schema.FgVmState;
 import io.vacco.ff.util.FgIo;

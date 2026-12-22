@@ -35,8 +35,8 @@ public class FgStackCorruptTest {
     it("isolates corrupt and invalid stack definitions in list and status", () -> {
       var vmDir = FgTest.freshDir("corrupt-list");
       var ociDir = FgTest.freshDir("corrupt-list-oci");
-      var badJson = writeStack(vmDir, "bad-json", "{not valid json");
-      var badIds = writeStack(vmDir, "bad-ids",
+      writeStack(vmDir, "bad-json", "{not valid json");
+      writeStack(vmDir, "bad-ids",
         "{\"id\":\"other\",\"services\":{\"app\":{\"image\":\"docker.io/library/alpine:latest\"}}}");
       writeStack(vmDir, "empty-stack", "");
       try (var svc = new FgStackSvc(vmDir, ociDir, G)) {

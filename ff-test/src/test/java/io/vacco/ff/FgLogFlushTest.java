@@ -22,7 +22,7 @@ public class FgLogFlushTest {
 
   static {
     it("captures the console output of a fast-exiting workload", () -> {
-      var args = FgTest.baseArgs("it-flush");
+      var args = FgTest.baseArgs();
       args.addAll(List.of("--", "/bin/sh", "-c", "echo flush-marker"));
 
       var r = FgTest.runVm("it-flush", args);

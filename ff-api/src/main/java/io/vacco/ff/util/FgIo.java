@@ -65,7 +65,7 @@ public class FgIo {
   }
 
   public static <T> T fromJson(File in, Class<T> clazz, Gson g) {
-    try (var fr = new FileReader(in)) {
+    try (var fr = new FileReader(in, StandardCharsets.UTF_8)) {
       return g.fromJson(fr, clazz);
     } catch (IOException e) {
       throw new IllegalStateException(format("Unable to read JSON data from [%s]", in), e);
@@ -73,7 +73,7 @@ public class FgIo {
   }
 
   public static void toJson(Object obj, File out, Gson g) {
-    try (var fw = new FileWriter(out)) {
+    try (var fw = new FileWriter(out, StandardCharsets.UTF_8)) {
       g.toJson(obj, fw);
     } catch (IOException e) {
       throw new IllegalStateException(format("Unable to write JSON data to [%s]", out), e);

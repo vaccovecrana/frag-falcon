@@ -131,6 +131,16 @@ export const snap = async (page, name, {fullPage = true} = {}) => {
   return file
 }
 
+export const waitForCondition = async (condition, {timeout = 5000, interval = 50, description = "condition"} = {}) => {
+  const start = Date.now()
+  for (; ;) {
+    const value = await condition()
+    if (value) return value
+    if (Date.now() - start > timeout) throw new Error(`timed out waiting for ${description}`)
+    await new Promise((resolve) => setTimeout(resolve, interval))
+  }
+}
+
 /**
  * Shared guard for a suite: skips (prints a notice, resolves false) when the UI
  * is not reachable so `node --test` stays green on machines without a server.
