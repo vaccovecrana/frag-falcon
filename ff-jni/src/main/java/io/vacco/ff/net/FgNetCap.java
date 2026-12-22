@@ -12,9 +12,10 @@ import java.util.List;
  *
  * <p>The capability can come from any of:
  * <ul>
- *   <li>the process's own effective set (e.g. systemd {@code AmbientCapabilities});</li>
+ *   <li>the process's own effective set (production systemd {@code AmbientCapabilities});</li>
  *   <li>running as root (effective uid 0);</li>
- *   <li>the {@code cap_net_admin} file capability on {@code fg_vmm} (setcap).</li>
+ *   <li>the {@code cap_net_admin} file capability on {@code fg_vmm}, for development/tests only
+ *       (never on a deployed launcher: secure-execution mode breaks sibling lib resolution).</li>
  * </ul>
  */
 public class FgNetCap {
