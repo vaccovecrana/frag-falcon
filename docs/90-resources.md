@@ -7,5 +7,7 @@
   the full libkrun integration caveats (the deep reference this guide links to).
 - [PLAN.md](https://github.com/vaccovecrana/frag-falcon/blob/main/PLAN.md) —
   the migration roadmap.
+- [LICENSE](https://github.com/vaccovecrana/frag-falcon/blob/main/LICENSE) —
+  Apache License 2.0.
 
 Back to [Overview & Concepts](00-overview.md).
