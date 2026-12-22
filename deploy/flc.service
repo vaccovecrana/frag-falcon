@@ -26,8 +26,8 @@ Wants=network-online.target
 Type=simple
 User=flc
 Group=flc
-WorkingDirectory=/opt/flc
-ExecStart=/opt/flc/flc --vm-dir=/var/lib/flc/vm --oci-dir=/var/lib/flc/oci --api-host=127.0.0.1 --api-port=7070
+WorkingDirectory="/opt/flc"
+ExecStart="/opt/flc/flc" "--vm-dir=/var/lib/flc/vm" "--oci-dir=/var/lib/flc/oci" "--api-host=127.0.0.1" "--api-port=7070"
 AmbientCapabilities=CAP_NET_ADMIN
 CapabilityBoundingSet=CAP_NET_ADMIN CAP_SETUID CAP_SETGID
 Restart=on-failure
