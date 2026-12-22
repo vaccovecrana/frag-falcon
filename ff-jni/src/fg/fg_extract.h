@@ -8,6 +8,8 @@
  * Extraction is fail-closed: headers/checksums, PAX records and numeric sizes
  * are validated with bounded reads/allocations, truncated archives are
  * rejected, and whiteout removal checks errors and bounds recursion depth.
+ * Unprivileged extraction remaps ownership to the extractor (guest root);
+ * root extraction preserves declared ownership with checked chown/chmod calls.
  *
  * Returns 0 on success, or a negative errno on the first unsafe/invalid entry.
  */

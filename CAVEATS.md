@@ -173,12 +173,17 @@ already has `CAP_CHOWN`, so the root path only enters a mount namespace. Notes:
   **subuid/subgid range** mapped into the launcher's user namespace. The launcher
   does this with `fg_usermap` — a small helper carrying `cap_setuid,cap_setgid`
   (installed `root:<service-user>`, mode `0750`) that reads the user's range from
-  `/etc/subuid`/`/etc/subgid` and writes the launcher's `uid_map`/`gid_map`. An
+  `/etc/subuid`/`/etc/subgid` and writes the launcher's `uid_map`/`gid_map`. Both
+  files are looked up by the caller's username or numeric **UID** (never primary
+  GID), so a user whose UID and GID differ gets only their own ranges. An
   unprivileged process cannot write a *range* itself (the kernel requires
   `CAP_SETUID` in the parent user namespace), which is why the helper exists.
-  Without a configured range the launcher falls back to a **single-uid map**
-  (guest uid 0 only) and logs a warning; images running as non-root uids then
-  fail with `chown: Invalid argument`. See `deploy/setup.sh`.
+  Map writes (`setgroups`, `uid_map`, `gid_map`) are full-write/EINTR/close
+  checked; a parse/I/O/map-write failure makes `fg_usermap` exit with a distinct
+  nonzero status and `fg_vmm` aborts with exit `125` and the failing path/errno.
+  Only a missing helper or a genuinely absent/matching-empty range falls back to
+  a **single-uid map** (guest uid 0 only) with a warning; images running as
+  non-root uids then fail with `chown: Invalid argument`. See `deploy/setup.sh`.
 - Host-volume ownership must match that mapping: guest `0` maps to the service
   user's UID/GID, and guest `N >= 1` maps to `subuid/subgid start + (N - 1)`.
   Existing host data owned by unrelated UIDs (for example `root` or a legacy
@@ -360,6 +365,11 @@ on the tar structure itself:
   rejected.
 - Device/FIFO entries are skipped (no `mknod`); any declared data bytes for
   skipped or whiteout entries are still consumed to keep the stream aligned.
+- Directory entries require an existing directory or create one; a
+  directory-over-file/symlink collision fails with `ENOTDIR` instead of
+  treating `EEXIST` as success. File/symlink/hardlink entries replace existing
+  non-directory entries after a checked `unlinkat` (only `ENOENT` is ignored),
+  and directory collisions fail with `EISDIR`/the underlying error.
 - Whiteout and opaque-directory cleanup removes entries through
   fd-relative, no-follow operations with dynamically grown entry lists (no
   fixed 4096-entry cap), checks allocation/read/unlink errors, treats only
@@ -448,14 +458,27 @@ The guest's rootfs is a host directory shared over virtiofs. Guests can write it
 upgraded (`update` re-extracts). Only explicitly mounted volumes are durable.
 Treat image-relative state as "eventually ephemeral".
 
-Two consequences drove the model:
+The model has three consequences:
 
 - **Read-only files.** The launcher is unprivileged, so guest-root writes are
   checked against the service user's host DAC; files an image ships `0444`
   (e.g. `/etc/resolv.conf`) could not be overwritten. The extractor now adds
   owner bits (`S_IWUSR` on files, `S_IRWXU` on dirs) so containers can rewrite
-  read-only files and initialize system paths at boot. Ownership and group/other
-  bits are unchanged.
+  read-only files and initialize system paths at boot. Group/other mode bits
+  are unchanged.
+- **Rootless ownership policy.** Host-side OCI extraction runs in the
+  unprivileged hypervisor JVM without `CAP_CHOWN`. In that rootless path the
+  extractor deliberately does **not** attempt `fchown`: every extracted file,
+  directory and symlink is owned by the service user's UID/GID, which maps to
+  guest `0:0` (guest root). Image-declared tar UID/GID ownership is therefore
+  not preserved; images that expect pre-owned non-root paths must `chown` them
+  at runtime (the launcher's user namespace maps guest UIDs/GIDs via
+  `/etc/subuid`/`/etc/subgid`, so guest-root runtime `chown` works) or use
+  volume ownership mapping (see `docs/20-deployment.md`). When the extractor
+  runs as root (for example a privileged test), it preserves tar-declared
+  ownership with checked `fchown`/`fchownat` calls and fails extraction on
+  error. Hardlinks share their target inode's ownership; all `fchmod`/
+  `fchown`/`unlinkat` errors are checked and fail extraction.
 - **Persistence threat model.** A guest can plant setuid binaries, device nodes
   (via `mknod`) and executables in the shared dir; because the virtiofs
   passthrough runs as the service user, host-side processes touching that dir
@@ -653,6 +676,19 @@ responses (such as 401/404) fail immediately. All registry GETs require a 2xx HT
 status, and the downloaded image config bytes are validated against the manifest
 `config.digest` and optional `config.size` before parsing JSON. Expanded layer
 output is separately bounded by the quotas in §22.
+
+**Registry HTTP and JSON hardening.** The registry client uses explicit connect
+and per-request timeouts, follows redirects iteratively with a bounded hop count,
+resolves relative `Location` headers, rejects non-HTTP(S) schemes and HTTPS to
+HTTP downgrades, and closes response bodies on every redirect/error path.
+`Authorization` is forwarded only while redirects stay on the original origin;
+cross-origin redirects (for example a registry blob redirect to a CDN) strip it.
+Manifest, index, image-config, and auth-token JSON are shape-validated with
+actionable errors naming the source/field: required `config`/layers/digests must
+be present and well-typed, descriptor sizes must be non-negative integers, and
+auth tokens must be non-blank strings. Optional/nullable OCI fields remain
+accepted (`platform` on index descriptors, nullable image-config fields, older
+`fsLayers`/`blobSum` manifests). Response JSON bodies are bounded in size.
 
 
 ## 21. Docker-in-VM bridge networking

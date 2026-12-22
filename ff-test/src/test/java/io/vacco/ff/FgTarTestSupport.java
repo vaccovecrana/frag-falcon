@@ -21,15 +21,23 @@ final class FgTarTestSupport {
   record NamedRaw(String name, char type, byte[] data) {
   }
 
+  record OwnedEntry(Object entry, int uid, int gid) {
+  }
+
   private FgTarTestSupport() {
   }
 
   static void header(byte[] buf, String name, String link, char type, long size, int mode) {
+    header(buf, name, link, type, size, mode, 0, 0);
+  }
+
+  static void header(byte[] buf, String name, String link, char type, long size, int mode,
+                     int uid, int gid) {
     Arrays.fill(buf, (byte) 0);
     put(buf, 0, name, 100);
     put(buf, 100, String.format("%07o", mode), 8);
-    put(buf, 108, "0000000", 8);
-    put(buf, 116, "0000000", 8);
+    put(buf, 108, String.format("%07o", uid), 8);
+    put(buf, 116, String.format("%07o", gid), 8);
     put(buf, 124, String.format("%011o", size), 12);
     put(buf, 136, "00000000000", 12);
     buf[156] = (byte) type;
@@ -40,8 +48,13 @@ final class FgTarTestSupport {
   }
 
   static byte[] headerBytes(String name, String link, char type, long size, int mode) {
+    return headerBytes(name, link, type, size, mode, 0, 0);
+  }
+
+  static byte[] headerBytes(String name, String link, char type, long size, int mode,
+                            int uid, int gid) {
     var buf = new byte[TAR_BLOCK];
-    header(buf, name, link, type, size, mode);
+    header(buf, name, link, type, size, mode, uid, gid);
     return buf;
   }
 
@@ -68,22 +81,28 @@ final class FgTarTestSupport {
           writeEntry(fos, "raw-entry", raw.type(), raw.data());
         } else if (e instanceof NamedRaw raw) {
           writeEntry(fos, raw.name(), raw.type(), raw.data());
+        } else if (e instanceof OwnedEntry owned) {
+          writeOwnedEntry(fos, owned.entry(), owned.uid(), owned.gid());
         } else if (e instanceof Object[] entry) {
-          String name = (String) entry[0];
-          char type = (Character) entry[1];
-          String link = (String) entry[2];
-          byte[] data = type == '0' ? ((String) entry[3]).getBytes(StandardCharsets.UTF_8) : new byte[0];
-          long size = data.length;
-          int mode = entry.length > 4 ? (Integer) entry[4] : 0755;
-          byte[] hdr = headerBytes(name, link, type, size, mode);
-          fos.write(hdr);
-          if (size > 0) {
-            fos.write(data);
-            writePadding(fos, size);
-          }
+          writeOwnedEntry(fos, entry, 0, 0);
         }
       }
       fos.write(new byte[1024]);
+    }
+  }
+
+  private static void writeOwnedEntry(FileOutputStream fos, Object rawEntry, int uid, int gid) throws IOException {
+    Object[] entry = (Object[]) rawEntry;
+    String name = (String) entry[0];
+    char type = (Character) entry[1];
+    String link = (String) entry[2];
+    byte[] data = type == '0' ? ((String) entry[3]).getBytes(StandardCharsets.UTF_8) : new byte[0];
+    long size = data.length;
+    int mode = entry.length > 4 ? (Integer) entry[4] : 0755;
+    fos.write(headerBytes(name, link, type, size, mode, uid, gid));
+    if (size > 0) {
+      fos.write(data);
+      writePadding(fos, size);
     }
   }
 
@@ -130,6 +149,10 @@ final class FgTarTestSupport {
 
   static Object hardlink(String name, String target) {
     return new Object[]{name, '1', target, ""};
+  }
+
+  static Object owner(Object entry, int uid, int gid) {
+    return new OwnedEntry(entry, uid, gid);
   }
 
   static Object pax(String key, String value) {

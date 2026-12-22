@@ -10,7 +10,8 @@ VPN.
   a file capability (`cap_net_admin`) on the launcher and membership in the `kvm`
   group — both delegated to the OS once (see [Deployment](20-deployment.md)).
   Every unprivileged VM launcher enters a private user + mount namespace, with
-  `fg_usermap` mapping the service user's subuid/subgid range; persistent TAPs are
+  `fg_usermap` mapping the service user's subuid/subgid range (keyed by
+  username/UID, with checked map writes that abort on failure); persistent TAPs are
   created owned by the service user so they can be attached from inside that
   namespace.
 - **Safe cleanup of guest-writable trees.** Guest `chown` can create rootfs
@@ -21,9 +22,11 @@ VPN.
   with `openat2(RESOLVE_IN_ROOT)`-style operations, so a malicious layer cannot
   escape the target directory via symlinks or `..` traversal. Tar headers are
   checksum-validated, truncated archives and malformed PAX/extended headers are
-  rejected, declared sizes are bounded and checked for overflow, and
-  whiteout/opaque removal checks allocation/read/unlink failures with a bounded
-  recursion depth.
+  rejected, declared sizes are bounded and checked for overflow, directory/
+  file/symlink type collisions fail fast, and whiteout/opaque removal checks
+  allocation/read/unlink failures with a bounded recursion depth. Rootless
+  extraction maps ownership to the service user (guest root) rather than
+  silently ignoring failed chowns; see [CAVEATS §15](https://github.com/vaccovecrana/frag-falcon/blob/main/CAVEATS.md).
 - **Bounded layer expansion.** Gzip layer expansion is capped per image by
   explicit limits (`FgOciLimits`: 128 layers, 4 GiB per expanded layer, 16 GiB
   cumulative expanded bytes, 100:1 compression ratio by default), with
@@ -41,7 +44,10 @@ VPN.
   startup and warns if it is missing. The `--oci-dir` holds only downloaded blobs
   and needs no such hardening. Cached layer blobs are verified against the
   manifest size and digest before extraction, and registry downloads reject
-  non-2xx HTTP responses.
+  non-2xx HTTP responses. The registry HTTP client has bounded connect/request
+  timeouts and redirect hops, strips `Authorization` on cross-origin redirects,
+  rejects protocol downgrades, and validates manifest/index/config JSON
+  structure with actionable errors before dereferencing fields.
 - **Writable but ephemeral rootfs.** The extracted rootfs is writable, so a guest
   can modify its own filesystem — but it is *eventually ephemeral*: deleting and
   re-provisioning a service discards it.

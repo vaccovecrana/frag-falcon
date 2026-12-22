@@ -31,9 +31,11 @@ not reimplemented in the hypervisor:
   the service user as owner so the launcher can attach it from inside its user
   namespace;
 - the `fg_usermap` helper carries `cap_setuid,cap_setgid` (root-owned, mode
-  `0750`) and maps the service user's `/etc/subuid`/`/etc/subgid` range into every
-  unprivileged VM's user namespace, so guest images can run as arbitrary uids
-  (not just root);
+  `0750`) and maps the service user's `/etc/subuid`/`/etc/subgid` range
+  (matched by username/UID) into every unprivileged VM's user namespace, so
+  guest images can run as arbitrary uids (not just root). Map writes are
+  checked; a write failure aborts the launcher instead of silently continuing
+  unmapped;
 - the service user is in the **`kvm`** group (for `/dev/kvm`);
 - the VM storage dir is mounted **`nosuid,nodev,noexec`** (host-wide, e.g. via
   fstab) so files a guest plants in its rootfs — setuid binaries, device nodes,
@@ -146,6 +148,12 @@ Guest IDs outside the mapped range appear as overflow/nobody in the guest and
 cannot reliably read or write host data. This is common when migrating existing
 state from Docker or Podman, where host directories are often owned by `root` or
 another host user.
+
+OCI extraction itself is host-side and unprivileged: extracted image files are
+owned by the service user and appear as guest root (`0:0`), regardless of the
+image tar's declared owners. Images that need writable non-root paths must
+`chown` them at runtime (guest `chown` is mapped into the namespace) or use a
+volume with the mapped host ownership above.
 
 Guest `chown` operations can also create rootfs entries owned by mapped host
 subuids. During image updates and stack deletion, `flc` removes these trees

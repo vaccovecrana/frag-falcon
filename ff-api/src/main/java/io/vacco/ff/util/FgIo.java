@@ -21,7 +21,7 @@ import static java.lang.String.format;
 public class FgIo {
 
   public static void mkDirs(File f) {
-    if (!f.exists() && !f.mkdirs()) {
+    if (!f.isDirectory() && !f.mkdirs() && !f.isDirectory()) {
       throw new IllegalStateException(format("Unable to create directories: [%s]", f));
     }
   }

@@ -22,6 +22,7 @@
 
 #include "../fg/fg_tap.h"
 #include "../fg/fg_root.h"
+#include "../fg/fg_nsmap.h"
 
 #define MAX_ITEMS 4096
 
@@ -83,33 +84,34 @@ static void check_handle(void *handle, const char *what) {
     }
 }
 
-static void write_file(const char *path, const char *data) {
-    int fd = open(path, O_WRONLY);
-    if (fd >= 0) {
-        ssize_t n = write(fd, data, strlen(data));
-        (void) n;
-        close(fd);
-    }
-}
-
 static void write_single_line_map(uid_t uid, gid_t gid) {
-    char map[64];
-    write_file("/proc/self/setgroups", "deny");
-    snprintf(map, sizeof(map), "0 %lu 1\n", (unsigned long) uid);
-    write_file("/proc/self/uid_map", map);
-    snprintf(map, sizeof(map), "0 %lu 1\n", (unsigned long) gid);
-    write_file("/proc/self/gid_map", map);
+    const char *failed = NULL;
+    int rc = fg_write_single_line_map_at("/proc/self", uid, gid, &failed);
+    if (rc != 0) {
+        fprintf(stderr, "[fg-vmm] write /proc/self/%s: %s\n",
+                failed != NULL ? failed : "map", strerror(-rc));
+        exit(125);
+    }
 }
 
-static int uid_map_empty(void) {
+static int uid_map_state(void) {
     char buf[8];
-    int fd = open("/proc/self/uid_map", O_RDONLY);
+    int fd = open("/proc/self/uid_map", O_RDONLY | O_CLOEXEC);
     if (fd < 0) {
-        return 0;
+        return -errno;
     }
-    ssize_t n = read(fd, buf, sizeof(buf));
-    close(fd);
-    return n <= 0;
+    ssize_t n;
+    do {
+        n = read(fd, buf, sizeof(buf));
+    } while (n < 0 && errno == EINTR);
+    int saved = errno;
+    if (close(fd) != 0 && n >= 0) {
+        return -errno;
+    }
+    if (n < 0) {
+        return -saved;
+    }
+    return n == 0 ? 1 : 0;
 }
 
 static int userns_helper_path(char *out, size_t len) {
@@ -137,7 +139,7 @@ static int userns_helper_path(char *out, size_t len) {
  * written by a helper holding CAP_SETUID/CAP_SETGID in the parent namespace.
  *
  * Returns 0 when mapped, 1 when the helper is unavailable (namespace not yet
- * created), 2 when the helper ran but failed (namespace already created).
+ * created), or the helper's exit status when it ran but failed.
  */
 static int run_usermap_helper(void) {
     char helper[4096];
@@ -186,8 +188,10 @@ static int run_usermap_helper(void) {
 
     int st;
     waitpid(h, &st, 0);
-    prctl(PR_SET_DUMPABLE, 0, 0, 0, 0);
-    return (WIFEXITED(st) && WEXITSTATUS(st) == 0) ? 0 : 2;
+    if (WIFEXITED(st)) {
+        return WEXITSTATUS(st);
+    }
+    return 255;
 }
 
 /* Enters a private mount namespace (plus a user namespace when unprivileged)
@@ -206,22 +210,43 @@ static void setup_namespaces(void) {
     } else {
         int r = run_usermap_helper();
         if (r != 0) {
-            if (r == 2 && !uid_map_empty()) {
-                fprintf(stderr, "[fg-vmm] user namespace mapping failed\n");
+            if (r == 1) {
+                fprintf(stderr,
+                        "[fg-vmm] WARNING: fg_usermap unavailable; using a single-uid mapping. "
+                        "Images that chown to non-root uids will fail; install fg_usermap and "
+                        "add a range in /etc/subuid and /etc/subgid.\n");
+                if (unshare(CLONE_NEWUSER | CLONE_NEWNS) != 0) {
+                    fprintf(stderr, "[fg-vmm] unshare(user+mount): %s\n", strerror(errno));
+                    exit(125);
+                }
+                write_single_line_map(uid, gid);
+            } else if (r == FG_USERMAP_EXIT_NO_RANGE) {
+                int state = uid_map_state();
+                if (state < 0) {
+                    fprintf(stderr, "[fg-vmm] read /proc/self/uid_map: %s\n", strerror(-state));
+                    exit(125);
+                }
+                if (state == 0) {
+                    fprintf(stderr,
+                            "[fg-vmm] fg_usermap reported no range but uid_map is already populated\n");
+                    exit(125);
+                }
+                fprintf(stderr,
+                        "[fg-vmm] WARNING: no subuid/subgid range for uid %lu; using a single-uid "
+                        "mapping. Images that chown to non-root uids will fail; add a range in "
+                        "/etc/subuid and /etc/subgid.\n",
+                        (unsigned long) uid);
+                write_single_line_map(uid, gid);
+            } else {
+                fprintf(stderr,
+                        "[fg-vmm] user namespace mapping failed (fg_usermap exit %d); check "
+                        "/etc/subuid, /etc/subgid and fg_usermap permissions/capabilities.\n",
+                        r);
                 exit(125);
             }
-            fprintf(stderr,
-                    "[fg-vmm] WARNING: no subuid/subgid range for uid %lu (or fg_usermap "
-                    "missing); using a single-uid mapping. Images that chown to non-root "
-                    "uids will fail; add a range in /etc/subuid and /etc/subgid.\n",
-                    (unsigned long) uid);
-            if (r == 1 && unshare(CLONE_NEWUSER | CLONE_NEWNS) != 0) {
-                fprintf(stderr, "[fg-vmm] unshare(user+mount): %s\n", strerror(errno));
-                exit(125);
-            }
-            write_single_line_map(uid, gid);
         }
     }
+    prctl(PR_SET_DUMPABLE, 0, 0, 0, 0);
     if (mount(NULL, "/", NULL, MS_REC | MS_PRIVATE, NULL) != 0) {
         fprintf(stderr, "[fg-vmm] make / private: %s\n", strerror(errno));
         exit(125);

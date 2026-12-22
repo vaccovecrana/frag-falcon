@@ -15,12 +15,12 @@ $(OUT)/fg_jni.so: $(FG_SRC) src/jni/fg_jni.c $(FG_SRC:.c=.h) | $(OUT)
 	  -Isrc/fg \
 	  -o $@ src/jni/fg_jni.c $(FG_SRC)
 
-$(OUT)/fg_usermap: src/fg/fg_usermap.c | $(OUT)
-	cc -Wall -O2 -o $@ src/fg/fg_usermap.c
+$(OUT)/fg_usermap: src/fg/fg_usermap.c src/fg/fg_nsmap.c src/fg/fg_nsmap.h | $(OUT)
+	cc -Wall -O2 -Isrc/fg -o $@ src/fg/fg_usermap.c src/fg/fg_nsmap.c
 
-$(OUT)/fg_vmm: src/vmm/fg_vmm.c src/fg/fg_tap.c src/fg/fg_root.c src/fg/fg_tap.h src/fg/fg_root.h src/vmm/include/libkrun.h src/vmm/include/libkrun_init.h | $(OUT)
+$(OUT)/fg_vmm: src/vmm/fg_vmm.c src/fg/fg_tap.c src/fg/fg_root.c src/fg/fg_nsmap.c src/fg/fg_tap.h src/fg/fg_root.h src/fg/fg_nsmap.h src/vmm/include/libkrun.h src/vmm/include/libkrun_init.h | $(OUT)
 	cc -Wall -O2 -pthread -Isrc/vmm/include -Isrc/fg \
-	  -o $@ src/vmm/fg_vmm.c src/fg/fg_tap.c src/fg/fg_root.c \
+	  -o $@ src/vmm/fg_vmm.c src/fg/fg_tap.c src/fg/fg_root.c src/fg/fg_nsmap.c \
 	  -L$(LIBDIR) -Wl,--no-as-needed \
 	  -l:libkrun.so.2 -l:libkrun_init.so.0 -l:libkrunfw.so.6 \
 	  -Wl,--as-needed -rdynamic \
