@@ -14,20 +14,12 @@ public class FgStackPlan {
     MSG_UNKNOWN_DEPENDENCY = "Service [%s] depends on unknown service [%s]",
     MSG_CYCLE = "Cyclic depends_on among services: %s";
 
-  public static class FgUnknownDependencyException extends IllegalStateException {
-    private static final long serialVersionUID = 1L;
-
-    public FgUnknownDependencyException(String message) {
-      super(message);
-    }
+  public static IllegalStateException unknownDependency(String service, String dependency) {
+    return new IllegalStateException(String.format(MSG_UNKNOWN_DEPENDENCY, service, dependency));
   }
 
-  public static class FgCycleException extends IllegalStateException {
-    private static final long serialVersionUID = 1L;
-
-    public FgCycleException(String message) {
-      super(message);
-    }
+  public static IllegalStateException cyclic(List<String> remaining) {
+    return new IllegalStateException(String.format(MSG_CYCLE, remaining));
   }
 
   public static List<String> startOrder(FgStack stack) {
@@ -45,8 +37,7 @@ public class FgStackPlan {
       }
       for (var dep : svc.depends_on) {
         if (!stack.services.containsKey(dep)) {
-          throw new FgUnknownDependencyException(
-            String.format(MSG_UNKNOWN_DEPENDENCY, n, dep));
+          throw unknownDependency(n, dep);
         }
         edges.get(dep).add(n);
         indegree.merge(n, 1, Integer::sum);
@@ -75,7 +66,7 @@ public class FgStackPlan {
     if (order.size() != names.size()) {
       var remaining = new ArrayList<>(names);
       remaining.removeAll(order);
-      throw new FgCycleException(String.format(MSG_CYCLE, remaining));
+      throw cyclic(remaining);
     }
     return order;
   }

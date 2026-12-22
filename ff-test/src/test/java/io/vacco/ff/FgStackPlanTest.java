@@ -76,5 +76,14 @@ public class FgStackPlanTest {
       assertEquals(Integer.valueOf(1), d.get("app"));
       assertEquals(Integer.valueOf(2), d.get("web"));
     });
+
+    it("builds standard state exceptions for unknown dependencies and cycles", () -> {
+      var unknown = FgStackPlan.unknownDependency("app", "db");
+      assertEquals(IllegalStateException.class, unknown.getClass());
+      assertEquals("Service [app] depends on unknown service [db]", unknown.getMessage());
+      var cycle = FgStackPlan.cyclic(List.of("a", "b"));
+      assertEquals(IllegalStateException.class, cycle.getClass());
+      assertEquals("Cyclic depends_on among services: [a, b]", cycle.getMessage());
+    });
   }
 }
