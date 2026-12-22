@@ -5,6 +5,8 @@ import j8spec.junit.J8SpecRunner;
 import org.junit.runner.RunWith;
 
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.concurrent.TimeUnit;
 
 import static j8spec.J8Spec.it;
@@ -17,8 +19,10 @@ public class FgDeployShellTest {
 
   static {
     it("passes the offline deploy setup shell tests", () -> {
-      var pb = new ProcessBuilder("bash", "ff-test/deploy-setup-test.sh");
-      pb.directory(FgRepoSupport.root().toFile());
+      var script = Path.of("deploy-setup-test.sh");
+      assertTrue("expected shell test script at " + script.toAbsolutePath(),
+        Files.isRegularFile(script));
+      var pb = new ProcessBuilder("bash", script.toString());
       pb.redirectErrorStream(true);
       var p = pb.start();
       var finished = p.waitFor(60, TimeUnit.SECONDS);

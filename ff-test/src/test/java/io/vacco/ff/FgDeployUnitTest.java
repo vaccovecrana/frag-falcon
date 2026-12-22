@@ -4,13 +4,26 @@ import j8spec.annotation.DefinedOrder;
 import j8spec.junit.J8SpecRunner;
 import org.junit.runner.RunWith;
 
+import java.nio.file.Files;
+import java.nio.file.Path;
+
 import static j8spec.J8Spec.it;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
 
 @DefinedOrder
 @RunWith(J8SpecRunner.class)
 public class FgDeployUnitTest {
+
+  private static String read(String relative) throws Exception {
+    var dir = Path.of(System.getProperty("user.dir")).toAbsolutePath();
+    while (dir != null && !Files.isDirectory(dir.resolve("deploy"))) {
+      dir = dir.getParent();
+    }
+    assertNotNull("expected repository root containing deploy/", dir);
+    return Files.readString(dir.resolve(relative));
+  }
 
   private static String serviceSection(String unit) {
     int start = unit.indexOf("[Service]");
@@ -34,11 +47,11 @@ public class FgDeployUnitTest {
 
   static {
     it("keeps the reference systemd unit from killing VM launchers", () -> {
-      assertPreservesVmLaunchers(FgRepoSupport.read("deploy/flc.service"));
+      assertPreservesVmLaunchers(read("deploy/flc.service"));
     });
 
     it("generates a systemd unit that keeps VM launchers alive", () -> {
-      var setup = FgRepoSupport.read("deploy/setup.sh");
+      var setup = read("deploy/setup.sh");
       int start = setup.indexOf("cat > \"$target_unit\" <<EOF");
       assertTrue("expected the generated unit heredoc", start >= 0);
       int end = setup.indexOf("\nEOF", start);
@@ -47,7 +60,7 @@ public class FgDeployUnitTest {
     });
 
     it("stages release binaries before moving them into place", () -> {
-      var setup = FgRepoSupport.read("deploy/setup.sh");
+      var setup = read("deploy/setup.sh");
       assertTrue("expected staging directory inside the install directory",
         setup.contains("stage_dir=\"$(mktemp -d \"$install_dir/"));
       assertTrue("expected release extraction into the staging directory",
@@ -59,7 +72,7 @@ public class FgDeployUnitTest {
     });
 
     it("verifies the release checksum before stopping the service or extracting", () -> {
-      var setup = FgRepoSupport.read("deploy/setup.sh");
+      var setup = read("deploy/setup.sh");
       int verify = setup.indexOf("download_release_tarball \"$resolved_url\"");
       int stop = setup.indexOf("systemctl stop flc");
       int extract = setup.indexOf("tar -xzf \"$tarball\" -C \"$stage_dir\"");
