@@ -1,0 +1,56 @@
+# sonda configuration
+
+[scan]
+exclude = ["**/node_modules/**", "**/dist/**", "**/build/**", "**/vendor/**", "**/*.min.js"]
+max_file_size_kb = 1024
+skip_minified = true
+skip_generated = true
+file_timeout_secs = 10
+git_timeout_secs = 120
+new_code = "auto"
+
+[rules]
+enabled = []
+disabled = []
+
+[rules.severity]
+
+[thresholds]
+function_lines = 80
+
+[duplication]
+min_tokens = 100
+min_lines = 10
+
+[duplication.fuzzy]
+enabled = true
+min_similarity_bps = 8000
+normalization = "identifiers_and_literals"
+same_file = false
+min_distinct_tokens = 10
+min_unique_gram_bps = 3000
+
+[[gate.conditions]]
+metric = "new_bugs"
+op = "gt"
+threshold = 0
+
+[[gate.conditions]]
+metric = "new_vulnerabilities"
+op = "gt"
+threshold = 0
+
+[[gate.conditions]]
+metric = "new_coverage"
+op = "lt"
+threshold = 80
+
+[[gate.conditions]]
+metric = "new_duplicated_lines_density"
+op = "gt"
+threshold = 3
+
+[[gate.conditions]]
+metric = "new_severe_vulnerable_dependencies"
+op = "gt"
+threshold = 0
