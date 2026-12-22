@@ -1,7 +1,6 @@
 package io.vacco.ff;
 
 import io.vacco.ff.schema.FgResources;
-import io.vacco.ff.schema.FgService;
 import io.vacco.ff.schema.FgStack;
 import io.vacco.ff.service.FgConflictException;
 import io.vacco.ff.service.FgErrors;
@@ -13,6 +12,9 @@ import org.junit.runner.RunWith;
 
 import java.util.List;
 
+import static io.vacco.ff.FgStackTestSupport.keys;
+import static io.vacco.ff.FgStackTestSupport.svc;
+import static io.vacco.ff.FgStackTestSupport.stack;
 import static j8spec.J8Spec.it;
 import static org.junit.Assert.*;
 
@@ -23,24 +25,6 @@ import static org.junit.Assert.*;
 @DefinedOrder
 @RunWith(J8SpecRunner.class)
 public class FgValidTest {
-
-  private static FgService svc(String image) {
-    var s = new FgService();
-    s.image = image;
-    return s;
-  }
-
-  private static FgStack stack(String id, FgService... services) {
-    var s = new FgStack().id(id);
-    for (int i = 0; i < services.length; i++) {
-      s.services.put("svc" + i, services[i]);
-    }
-    return s;
-  }
-
-  private static List<String> keys(FgStack s) {
-    return FgStackValid.validate(s).stream().map(v -> v.key).toList();
-  }
 
   static {
     it("accepts a well-formed stack", () -> {

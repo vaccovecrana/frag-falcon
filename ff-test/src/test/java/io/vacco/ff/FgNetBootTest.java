@@ -38,7 +38,7 @@ public class FgNetBootTest {
       try {
         FgTest.runLauncherTool(List.of("--tap-up", "--tap", tap, "--bridge", BRIDGE));
 
-        var args = FgTest.baseArgs("it-net");
+        var args = FgTest.baseArgs();
         args.add("--tap");
         args.add(tap);
         args.addAll(List.of("--", "/bin/sh", "-c",

@@ -79,9 +79,9 @@ public class FgValidationKeyBoundaryTest {
     });
 
     it("keeps validation key literals inside per-concept validator classes", () -> {
-      var API_ROOT = FgTest.repoRoot().resolve("ff-api/src/main/java");
+      var apiRoot = FgTest.repoRoot().resolve("ff-api/src/main/java");
       var offenders = new TreeSet<String>();
-      try (var paths = Files.walk(API_ROOT)) {
+      try (var paths = Files.walk(apiRoot)) {
         for (var path : paths.filter(p -> p.toString().endsWith(".java")).toList()) {
           var name = path.getFileName().toString();
           if (VALIDATOR_CLASS_NAMES.contains(name)) {

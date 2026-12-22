@@ -19,7 +19,10 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
-public class FgTest {
+public final class FgTest {
+
+  private FgTest() {
+  }
 
   static {
     ShOption.setSysProp(ShOption.IO_VACCO_SHAX_DEVMODE, "true");
@@ -68,11 +71,11 @@ public class FgTest {
     return cowsayRootfs;
   }
 
-  public static List<String> baseArgs(String vmId) {
-    return baseArgs(vmId, rootfs());
+  public static List<String> baseArgs() {
+    return baseArgs(rootfs());
   }
 
-  public static List<String> baseArgs(String vmId, File rootfsDir) {
+  public static List<String> baseArgs(File rootfsDir) {
     var args = new ArrayList<String>();
     args.add("--rootfs");
     args.add(rootfsDir.getAbsolutePath());
@@ -90,7 +93,7 @@ public class FgTest {
   public static RunResult runVm(String vmId, List<String> args) throws Exception {
     var logFile = new File(WORK, vmId + ".log");
     if (logFile.exists()) {
-      logFile.delete();
+      Files.deleteIfExists(logFile.toPath());
     }
     // Launch the launcher directly (not through FgProc.spawn) so this test process
     // stays its parent and can waitFor() the guest exit code. Production uses the

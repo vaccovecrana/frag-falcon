@@ -9,6 +9,7 @@ import j8spec.junit.J8SpecRunner;
 import org.junit.runner.RunWith;
 
 import java.util.List;
+import java.util.Locale;
 
 import static j8spec.J8Spec.it;
 import static org.junit.Assert.*;
@@ -53,7 +54,7 @@ public class FgStackPlanTest {
         FgStackPlan.startOrder(s);
         fail("expected a cycle error");
       } catch (IllegalStateException expected) {
-        assertTrue(expected.getMessage().toLowerCase().contains("cyclic"));
+        assertTrue(expected.getMessage().toLowerCase(Locale.ROOT).contains("cyclic"));
       }
     });
 

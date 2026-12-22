@@ -4,7 +4,6 @@ import com.google.gson.Gson;
 import io.vacco.ff.oci.FgEnvVar;
 import io.vacco.ff.oci.FgImage;
 import io.vacco.ff.schema.FgResources;
-import io.vacco.ff.schema.FgService;
 import io.vacco.ff.schema.FgStack;
 import io.vacco.ff.schema.FgVolume;
 import io.vacco.ff.service.*;
@@ -17,6 +16,9 @@ import java.io.File;
 import java.nio.file.Files;
 import java.util.List;
 
+import static io.vacco.ff.FgStackTestSupport.keys;
+import static io.vacco.ff.FgStackTestSupport.svc;
+import static io.vacco.ff.FgStackTestSupport.stack;
 import static j8spec.J8Spec.it;
 import static org.junit.Assert.*;
 
@@ -25,24 +27,6 @@ import static org.junit.Assert.*;
 public class FgValidationGapsTest {
 
   private static final Gson G = new Gson();
-
-  private static FgService svc(String image) {
-    var s = new FgService();
-    s.image = image;
-    return s;
-  }
-
-  private static FgStack stack(String id, FgService... services) {
-    var s = new FgStack().id(id);
-    for (int i = 0; i < services.length; i++) {
-      s.services.put("svc" + i, services[i]);
-    }
-    return s;
-  }
-
-  private static List<String> keys(FgStack s) {
-    return FgStackValid.validate(s).stream().map(v -> v.key).toList();
-  }
 
   private static FgImage image(File rootDir) {
     var img = FgImage.of(rootDir.getAbsolutePath(), new String[]{"/bin/app"}, null,

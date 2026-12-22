@@ -43,7 +43,7 @@ public class FgCowsayBootTest {
       try {
         FgTest.runLauncherTool(List.of("--tap-up", "--tap", tap, "--bridge", BRIDGE));
 
-        var args = FgTest.baseArgs(VM_ID, FgTest.cowsayRootfs());
+        var args = FgTest.baseArgs(FgTest.cowsayRootfs());
         args.add("--tap");
         args.add(tap);
         args.add("--mac");

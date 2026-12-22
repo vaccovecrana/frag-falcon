@@ -22,7 +22,7 @@ public class FgVmBootTest {
 
   static {
     it("boots Alpine in a native launcher process", () -> {
-      var args = FgTest.baseArgs("it-basic");
+      var args = FgTest.baseArgs();
       args.addAll(List.of("--", "/bin/sh", "-c", "echo hi"));
       var r = FgTest.runVm("it-basic", args);
       assertEquals(0, r.exitCode());
@@ -33,7 +33,7 @@ public class FgVmBootTest {
       var probe = "ff-userns-" + System.nanoTime();
       var guest = "/tmp/" + probe;
       var host = new File(FgTest.rootfs(), "tmp/" + probe);
-      var args = FgTest.baseArgs("it-userns");
+      var args = FgTest.baseArgs();
       args.addAll(List.of("--", "/bin/sh", "-c",
         "mkdir -p /tmp && touch " + guest
           + " && chown 0:0 " + guest + " && echo USERNS-OK"));
@@ -55,7 +55,7 @@ public class FgVmBootTest {
       var probe = "ff-userns-101-" + System.nanoTime();
       var guest = "/tmp/" + probe;
       var host = new File(FgTest.rootfs(), "tmp/" + probe);
-      var args = FgTest.baseArgs("it-userns-101");
+      var args = FgTest.baseArgs();
       args.addAll(List.of("--", "/bin/sh", "-c",
         "mkdir -p /tmp && touch " + guest
           + " && chown 101:101 " + guest + " && echo CHOWN101-OK"));
@@ -79,7 +79,7 @@ public class FgVmBootTest {
       var probe = "ff-cleanup-" + System.nanoTime();
       var guestDir = "/tmp/" + probe;
       var hostDir = new File(FgTest.rootfs(), "tmp/" + probe);
-      var args = FgTest.baseArgs("it-userns-cleanup");
+      var args = FgTest.baseArgs();
       args.addAll(List.of("--", "/bin/sh", "-c",
         "mkdir -p " + guestDir + "/locked && "
           + "touch " + guestDir + "/file " + guestDir + "/locked/nested && "
@@ -122,7 +122,7 @@ public class FgVmBootTest {
       var host = FgTest.freshDir("vol-rw");
       Files.writeString(new File(host, "host.txt").toPath(), "from-host");
 
-      var args = FgTest.baseArgs("it-rw");
+      var args = FgTest.baseArgs();
       args.add("--volume");
       args.add(host.getAbsolutePath() + ":/data");
       args.addAll(List.of("--", "/bin/sh", "-c", "cat /data/host.txt; echo guest-wrote > /data/out.txt"));
@@ -137,7 +137,7 @@ public class FgVmBootTest {
       var host = FgTest.freshDir("vol-ro");
       Files.writeString(new File(host, "host.txt").toPath(), "from-host");
 
-      var args = FgTest.baseArgs("it-ro");
+      var args = FgTest.baseArgs();
       args.add("--volume");
       args.add(host.getAbsolutePath() + ":/data:ro");
       args.addAll(List.of("--", "/bin/sh", "-c", "echo nope > /data/out.txt"));
@@ -148,7 +148,7 @@ public class FgVmBootTest {
     });
 
     it("defaults to / when --workdir is omitted", () -> {
-      var args = FgTest.baseArgs("it-default-workdir");
+      var args = FgTest.baseArgs();
       args.remove(args.indexOf("--workdir") + 1);
       args.remove("--workdir");
       args.addAll(List.of("--", "/bin/sh", "-c", "test \"$(pwd)\" = / && echo root-ok"));
@@ -158,7 +158,7 @@ public class FgVmBootTest {
     });
 
     it("boots with an explicit working directory", () -> {
-      var args = FgTest.baseArgs("it-workdir");
+      var args = FgTest.baseArgs();
       args.set(args.indexOf("--workdir") + 1, "/tmp");
       args.addAll(List.of("--", "/bin/sh", "-c", "pwd"));
       var r = FgTest.runVm("it-workdir", args);
@@ -167,7 +167,7 @@ public class FgVmBootTest {
     });
 
     it("fails fast when the working directory is missing", () -> {
-      var args = FgTest.baseArgs("it-missing-workdir");
+      var args = FgTest.baseArgs();
       args.set(args.indexOf("--workdir") + 1, "/does-not-exist");
       args.addAll(List.of("--", "/bin/sh", "-c", "echo should-not-run"));
       var r = FgTest.runVm("it-missing-workdir", args);
@@ -177,7 +177,7 @@ public class FgVmBootTest {
     });
 
     it("re-discovers a running VM by FF_VMID", () -> {
-      var args = FgTest.baseArgs("it-disc");
+      var args = FgTest.baseArgs();
       args.addAll(List.of("--", "/bin/sh", "-c", "sleep 3; echo done"));
 
       var log = new File(FgTest.WORK, "it-disc.log");
