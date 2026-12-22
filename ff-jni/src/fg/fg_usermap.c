@@ -1,8 +1,12 @@
 #define _GNU_SOURCE
 
+#include "fg_nsmap.h"
+
 #include <errno.h>
 #include <fcntl.h>
+#include <limits.h>
 #include <pwd.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -16,13 +20,24 @@ typedef struct {
 } subid_range;
 
 static int parse_ul(const char *s, unsigned long *out) {
-    char *end = NULL;
-    errno = 0;
-    unsigned long v = strtoul(s, &end, 10);
-    if (errno != 0 || end == s || *end != '\0') {
+    if (s == NULL || *s == '\0') {
         return -1;
     }
-    *out = v;
+    unsigned long value = 0;
+    for (const char *p = s; *p != '\0'; p++) {
+        if (*p < '0' || *p > '9') {
+            return -1;
+        }
+        unsigned long digit = (unsigned long) (*p - '0');
+        if (value > (ULONG_MAX - digit) / 10) {
+            return -1;
+        }
+        value = value * 10 + digit;
+    }
+    if (value > (unsigned long) UINT32_MAX) {
+        return -1;
+    }
+    *out = value;
     return 0;
 }
 
@@ -30,13 +45,14 @@ static int collect_ranges(const char *path, unsigned long id, const char *name,
                           subid_range *out, int max) {
     FILE *f = fopen(path, "r");
     if (f == NULL) {
-        return -1;
+        return -errno;
     }
     char idbuf[32];
     snprintf(idbuf, sizeof(idbuf), "%lu", id);
     char *line = NULL;
     size_t cap = 0;
-    int n = 0;
+    int count = 0;
+    int result = 0;
     while (getline(&line, &cap, f) >= 0) {
         char *nl = strchr(line, '\n');
         if (nl != NULL) {
@@ -59,19 +75,25 @@ static int collect_ranges(const char *path, unsigned long id, const char *name,
         if (strcmp(f0, idbuf) != 0 && (name == NULL || strcmp(f0, name) != 0)) {
             continue;
         }
-        unsigned long start, count;
-        if (parse_ul(f1, &start) != 0 || parse_ul(f2, &count) != 0 || count == 0) {
+        unsigned long start, range_count;
+        if (parse_ul(f1, &start) != 0 || parse_ul(f2, &range_count) != 0
+            || range_count == 0 || range_count - 1 > (unsigned long) UINT32_MAX - start) {
             continue;
         }
-        if (n < max) {
-            out[n].start = start;
-            out[n].count = count;
-            n++;
+        if (count < max) {
+            out[count].start = start;
+            out[count].count = range_count;
+            count++;
         }
     }
+    if (ferror(f)) {
+        result = errno != 0 ? -errno : -EIO;
+    }
     free(line);
-    fclose(f);
-    return n;
+    if (fclose(f) != 0 && result == 0) {
+        result = -errno;
+    }
+    return result != 0 ? result : count;
 }
 
 static int build_map(const subid_range *r, int n, unsigned long self,
@@ -93,15 +115,59 @@ static int build_map(const subid_range *r, int n, unsigned long self,
     return 0;
 }
 
-static int write_str(const char *path, const char *data) {
-    int fd = open(path, O_WRONLY);
-    if (fd < 0) {
-        return -1;
+static int build_maps(uid_t uid, gid_t gid, const char *name,
+                      const char *subuid_path, const char *subgid_path,
+                      char *umap, size_t umap_len, char *gmap, size_t gmap_len,
+                      char *err, size_t err_len) {
+    subid_range ur[MAX_RANGES], gr[MAX_RANGES];
+    int un = collect_ranges(subuid_path, (unsigned long) uid, name, ur, MAX_RANGES);
+    int gn = collect_ranges(subgid_path, (unsigned long) uid, name, gr, MAX_RANGES);
+    if (un < 0 || gn < 0) {
+        int err_no = un < 0 ? -un : -gn;
+        const char *path = un < 0 ? subuid_path : subgid_path;
+        if (err != NULL && err_len > 0) {
+            snprintf(err, err_len, "reading %s: %s", path, strerror(err_no));
+        }
+        return FG_USERMAP_EXIT_SUBID_IO;
     }
-    size_t len = strlen(data);
-    ssize_t w = write(fd, data, len);
-    close(fd);
-    return (w == (ssize_t) len) ? 0 : -1;
+    if (un == 0 || gn == 0) {
+        if (err != NULL && err_len > 0) {
+            snprintf(err, err_len, "no subuid/subgid range for %s",
+                     name != NULL ? name : "this user");
+        }
+        return FG_USERMAP_EXIT_NO_RANGE;
+    }
+    if (build_map(ur, un, (unsigned long) uid, umap, umap_len) != 0
+        || build_map(gr, gn, (unsigned long) gid, gmap, gmap_len) != 0) {
+        if (err != NULL && err_len > 0) {
+            snprintf(err, err_len, "mapping too large");
+        }
+        return FG_USERMAP_EXIT_MAP_TOO_LARGE;
+    }
+    return FG_USERMAP_EXIT_OK;
+}
+
+static int write_target_maps(const char *pid, const char *umap, const char *gmap) {
+    char path[64];
+    snprintf(path, sizeof(path), "/proc/%s/setgroups", pid);
+    int rc = fg_write_file_all(path, "deny");
+    if (rc != 0) {
+        fprintf(stderr, "fg_usermap: writing %s: %s\n", path, strerror(-rc));
+        return FG_USERMAP_EXIT_SETGROUPS;
+    }
+    snprintf(path, sizeof(path), "/proc/%s/uid_map", pid);
+    rc = fg_write_file_all(path, umap);
+    if (rc != 0) {
+        fprintf(stderr, "fg_usermap: writing %s: %s\n", path, strerror(-rc));
+        return FG_USERMAP_EXIT_UID_MAP;
+    }
+    snprintf(path, sizeof(path), "/proc/%s/gid_map", pid);
+    rc = fg_write_file_all(path, gmap);
+    if (rc != 0) {
+        fprintf(stderr, "fg_usermap: writing %s: %s\n", path, strerror(-rc));
+        return FG_USERMAP_EXIT_GID_MAP;
+    }
+    return FG_USERMAP_EXIT_OK;
 }
 
 static int target_uid(const char *pid, unsigned long *uid_out) {
@@ -129,77 +195,63 @@ static int target_uid(const char *pid, unsigned long *uid_out) {
     return ok;
 }
 
+static int valid_pid(const char *pid) {
+    if (pid == NULL || *pid == '\0') {
+        return 0;
+    }
+    unsigned long value = 0;
+    for (const char *p = pid; *p != '\0'; p++) {
+        if (*p < '0' || *p > '9') {
+            return 0;
+        }
+        if (value > ((unsigned long) INT_MAX - (unsigned long) (*p - '0')) / 10) {
+            return 0;
+        }
+        value = value * 10 + (unsigned long) (*p - '0');
+    }
+    return value > 0;
+}
+
 int main(int argc, char **argv) {
     if (argc != 3) {
         fprintf(stderr, "usage: fg_usermap <target_pid> <ready_fd>\n");
-        return 2;
+        return FG_USERMAP_EXIT_USAGE;
     }
     const char *pid = argv[1];
     int ready_fd = atoi(argv[2]);
-    char path[64];
+    if (!valid_pid(pid) || ready_fd < 0) {
+        fprintf(stderr, "fg_usermap: invalid target pid or ready fd\n");
+        return FG_USERMAP_EXIT_USAGE;
+    }
 
     unsigned long target;
     if (target_uid(pid, &target) != 0) {
         fprintf(stderr, "fg_usermap: cannot read /proc/%s/status\n", pid);
-        return 3;
+        return FG_USERMAP_EXIT_TARGET;
     }
     if (target != (unsigned long) getuid()) {
         fprintf(stderr, "fg_usermap: target uid %lu is not the caller's uid %lu\n",
                 target, (unsigned long) getuid());
-        return 3;
+        return FG_USERMAP_EXIT_TARGET;
     }
 
     char c;
     if (read(ready_fd, &c, 1) != 1) {
         fprintf(stderr, "fg_usermap: sync pipe closed\n");
-        return 6;
+        return FG_USERMAP_EXIT_SYNC;
     }
 
-    struct passwd *pw = getpwuid(getuid());
+    uid_t uid = getuid();
+    gid_t gid = getgid();
+    struct passwd *pw = getpwuid(uid);
     const char *name = pw != NULL ? pw->pw_name : NULL;
 
-    subid_range ur[MAX_RANGES], gr[MAX_RANGES];
-    int un = collect_ranges("/etc/subuid", (unsigned long) getuid(), name, ur, MAX_RANGES);
-    int gn = collect_ranges("/etc/subgid", (unsigned long) getgid(), name, gr, MAX_RANGES);
-    if (un <= 0 || gn <= 0) {
-        fprintf(stderr, "fg_usermap: no subuid/subgid range for %s\n",
-                name != NULL ? name : "this user");
-        return 5;
+    char umap[4096], gmap[4096], err[256];
+    int rc = build_maps(uid, gid, name, "/etc/subuid", "/etc/subgid",
+                        umap, sizeof(umap), gmap, sizeof(gmap), err, sizeof(err));
+    if (rc != FG_USERMAP_EXIT_OK) {
+        fprintf(stderr, "fg_usermap: %s\n", err);
+        return rc;
     }
-
-    char umap[4096], gmap[4096];
-    if (build_map(ur, un, (unsigned long) getuid(), umap, sizeof(umap)) != 0 ||
-        build_map(gr, gn, (unsigned long) getgid(), gmap, sizeof(gmap)) != 0) {
-        fprintf(stderr, "fg_usermap: mapping too large\n");
-        return 7;
-    }
-
-    snprintf(path, sizeof(path), "/proc/%s/setgroups", pid);
-    (void) write_str(path, "deny");
-
-    snprintf(path, sizeof(path), "/proc/%s/uid_map", pid);
-    int fd = open(path, O_WRONLY);
-    if (fd < 0) {
-        fprintf(stderr, "fg_usermap: open uid_map: %s\n", strerror(errno));
-        return 8;
-    }
-    ssize_t uw = write(fd, umap, strlen(umap));
-    close(fd);
-    if (uw != (ssize_t) strlen(umap)) {
-        fprintf(stderr, "fg_usermap: writing uid_map: %s\n", strerror(errno));
-        return 8;
-    }
-    snprintf(path, sizeof(path), "/proc/%s/gid_map", pid);
-    fd = open(path, O_WRONLY);
-    if (fd < 0) {
-        fprintf(stderr, "fg_usermap: open gid_map: %s\n", strerror(errno));
-        return 9;
-    }
-    ssize_t gw = write(fd, gmap, strlen(gmap));
-    close(fd);
-    if (gw != (ssize_t) strlen(gmap)) {
-        fprintf(stderr, "fg_usermap: writing gid_map: %s\n", strerror(errno));
-        return 9;
-    }
-    return 0;
+    return write_target_maps(pid, umap, gmap);
 }

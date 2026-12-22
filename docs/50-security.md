@@ -10,7 +10,8 @@ VPN.
   a file capability (`cap_net_admin`) on the launcher and membership in the `kvm`
   group — both delegated to the OS once (see [Deployment](20-deployment.md)).
   Every unprivileged VM launcher enters a private user + mount namespace, with
-  `fg_usermap` mapping the service user's subuid/subgid range; persistent TAPs are
+  `fg_usermap` mapping the service user's subuid/subgid range (keyed by
+  username/UID, with checked map writes that abort on failure); persistent TAPs are
   created owned by the service user so they can be attached from inside that
   namespace.
 - **Safe cleanup of guest-writable trees.** Guest `chown` can create rootfs

@@ -173,12 +173,17 @@ already has `CAP_CHOWN`, so the root path only enters a mount namespace. Notes:
   **subuid/subgid range** mapped into the launcher's user namespace. The launcher
   does this with `fg_usermap` — a small helper carrying `cap_setuid,cap_setgid`
   (installed `root:<service-user>`, mode `0750`) that reads the user's range from
-  `/etc/subuid`/`/etc/subgid` and writes the launcher's `uid_map`/`gid_map`. An
+  `/etc/subuid`/`/etc/subgid` and writes the launcher's `uid_map`/`gid_map`. Both
+  files are looked up by the caller's username or numeric **UID** (never primary
+  GID), so a user whose UID and GID differ gets only their own ranges. An
   unprivileged process cannot write a *range* itself (the kernel requires
   `CAP_SETUID` in the parent user namespace), which is why the helper exists.
-  Without a configured range the launcher falls back to a **single-uid map**
-  (guest uid 0 only) and logs a warning; images running as non-root uids then
-  fail with `chown: Invalid argument`. See `deploy/setup.sh`.
+  Map writes (`setgroups`, `uid_map`, `gid_map`) are full-write/EINTR/close
+  checked; a parse/I/O/map-write failure makes `fg_usermap` exit with a distinct
+  nonzero status and `fg_vmm` aborts with exit `125` and the failing path/errno.
+  Only a missing helper or a genuinely absent/matching-empty range falls back to
+  a **single-uid map** (guest uid 0 only) with a warning; images running as
+  non-root uids then fail with `chown: Invalid argument`. See `deploy/setup.sh`.
 - Host-volume ownership must match that mapping: guest `0` maps to the service
   user's UID/GID, and guest `N >= 1` maps to `subuid/subgid start + (N - 1)`.
   Existing host data owned by unrelated UIDs (for example `root` or a legacy

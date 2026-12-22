@@ -31,9 +31,11 @@ not reimplemented in the hypervisor:
   the service user as owner so the launcher can attach it from inside its user
   namespace;
 - the `fg_usermap` helper carries `cap_setuid,cap_setgid` (root-owned, mode
-  `0750`) and maps the service user's `/etc/subuid`/`/etc/subgid` range into every
-  unprivileged VM's user namespace, so guest images can run as arbitrary uids
-  (not just root);
+  `0750`) and maps the service user's `/etc/subuid`/`/etc/subgid` range
+  (matched by username/UID) into every unprivileged VM's user namespace, so
+  guest images can run as arbitrary uids (not just root). Map writes are
+  checked; a write failure aborts the launcher instead of silently continuing
+  unmapped;
 - the service user is in the **`kvm`** group (for `/dev/kvm`);
 - the VM storage dir is mounted **`nosuid,nodev,noexec`** (host-wide, e.g. via
   fstab) so files a guest plants in its rootfs — setuid binaries, device nodes,
