@@ -42,9 +42,16 @@ not reimplemented in the hypervisor:
   only downloaded layers and needs no such hardening.)
 
 `deploy/setup.sh` is a standalone installer/upgrader: it downloads the latest
-release tarball, provisions the service user and directories, installs the
+release tarball, verifies its SHA-256 digest before stopping the service or
+extracting it, provisions the service user and directories, installs the
 binaries and their capabilities, hardens the vm-dir, and installs a customized
 `flc.service`. Re-run it to upgrade. The hypervisor never needs root.
+
+Releases are published as immutable versioned assets: `frag-falcon-<tag>.tar.gz`
+and its matching `.sha256` sidecar. The installer verifies the tarball against
+the published sidecar, GitHub's release asset digest (legacy releases such as
+1.1.3), or an explicit `--sha256 HEX`; a mismatch or missing digest aborts before
+any service change or extraction.
 
 The installed unit sets `KillMode=process`, so `systemctl stop flc` and
 `systemctl restart flc` leave running VM launchers alive for the next `flc` to
@@ -104,10 +111,12 @@ unit settings. It does **not** start the service after upgrading — that is lef
 to the operator. With `KillMode=process`, running VMs survive the stop and are
 re-adopted when `flc` starts again; the first upgrade from an older unit without
 `KillMode=process` can terminate running stacks once because the old unit's
-default `control-group` kill applies to that stop. To install a specific release
-or a local tarball, pass `--version TAG` or `--url URL` (including
-`file:///path/to/frag-falcon.tar.gz`). See
-[CAVEATS §19](https://github.com/vaccovecrana/frag-falcon/blob/main/CAVEATS.md)
+default `control-group` kill applies to that stop. To install a specific release,
+pass `--version TAG`; it resolves that tag explicitly and fails if the tag or its
+tarball asset is missing instead of falling back to latest. To install a local or
+custom tarball, pass `--url URL` (http(s):// or file://); it requires an explicit
+`--sha256 HEX` or an adjacent `URL.sha256` sidecar (use HTTPS where possible).
+See [CAVEATS §19](https://github.com/vaccovecrana/frag-falcon/blob/main/CAVEATS.md)
 for `systemctl kill` and host-shutdown caveats.
 
 ## Volume ownership and UID mapping

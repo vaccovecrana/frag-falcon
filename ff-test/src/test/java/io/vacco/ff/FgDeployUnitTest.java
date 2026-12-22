@@ -70,5 +70,15 @@ public class FgDeployUnitTest {
       assertFalse("must not extract directly over the install directory",
         setup.contains("tar -xzf \"$tarball\" -C \"$install_dir\""));
     });
+
+    it("verifies the release checksum before stopping the service or extracting", () -> {
+      var setup = read("deploy/setup.sh");
+      int verify = setup.indexOf("download_release_tarball \"$resolved_url\"");
+      int stop = setup.indexOf("systemctl stop flc");
+      int extract = setup.indexOf("tar -xzf \"$tarball\" -C \"$stage_dir\"");
+      assertTrue("expected the verified download step", verify >= 0);
+      assertTrue("expected checksum verification before stopping flc", verify < stop);
+      assertTrue("expected checksum verification before extraction", verify < extract);
+    });
   }
 }
