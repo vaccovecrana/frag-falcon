@@ -14,6 +14,7 @@ import java.security.MessageDigest;
 import java.util.Arrays;
 import java.util.HexFormat;
 import java.util.List;
+import java.util.Locale;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
@@ -33,7 +34,7 @@ public class FgOciIntegrityTest {
 
   private static String digest(String algorithm, byte[] data) {
     try {
-      return algorithm.toLowerCase().replace("-", "") + ":" +
+      return algorithm.toLowerCase(Locale.ROOT).replace("-", "") + ":" +
         HexFormat.of().formatHex(MessageDigest.getInstance(algorithm).digest(data));
     } catch (Exception e) {
       throw new IllegalStateException(e);
@@ -76,7 +77,7 @@ public class FgOciIntegrityTest {
       assertTrue(d512.matches("sha512:[0-9a-f]{128}"));
       assertEquals(d256, FgOciStore.validateDigest(d256));
       assertEquals(d512, FgOciStore.validateDigest(d512));
-      assertEquals(d256, FgOciStore.validateDigest("sha256:" + d256.substring(7).toUpperCase()));
+      assertEquals(d256, FgOciStore.validateDigest("sha256:" + d256.substring(7).toUpperCase(Locale.ROOT)));
 
       var invalid = List.of(
         "", "sha256", "sha256:", "sha256:abc", "sha256:" + "a".repeat(63),
@@ -376,11 +377,15 @@ public class FgOciIntegrityTest {
             FgDockerIo.ensureBlob(store, d, data.length, dest -> {
               fetches.incrementAndGet();
               entered.countDown();
+              boolean released;
               try {
-                assertTrue(release.await(5, TimeUnit.SECONDS));
+                released = release.await(5, TimeUnit.SECONDS);
               } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
                 throw new IllegalStateException(e);
+              }
+              if (!released) {
+                throw new IllegalStateException("timed out waiting for release");
               }
               write(dest, data);
             });

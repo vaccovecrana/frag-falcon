@@ -15,10 +15,10 @@ final class FgTarTestSupport {
   static final int TAR_BLOCK = 512;
   private static final AtomicInteger ROOT_SEQ = new AtomicInteger();
 
-  record RawEntry(char type, byte[] data) {
+  record RawEntry(char type, byte[] data) { // sonda-ignore: java/record-array-component
   }
 
-  record NamedRaw(String name, char type, byte[] data) {
+  record NamedRaw(String name, char type, byte[] data) { // sonda-ignore: java/record-array-component
   }
 
   record OwnedEntry(Object entry, int uid, int gid) {
