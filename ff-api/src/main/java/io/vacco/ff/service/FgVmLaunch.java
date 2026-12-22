@@ -15,6 +15,7 @@ import java.util.List;
 public class FgVmLaunch {
 
   private static final Logger log = LoggerFactory.getLogger(FgVmLaunch.class);
+  public static final int LOG_LINES_DEFAULT = 4096;
 
   public static List<String> args(FgVm vm, File vmRoot) {
     var a = new ArrayList<String>();
@@ -34,7 +35,7 @@ public class FgVmLaunch {
     a.add("--log-file");
     a.add(FgVmSvc.logOf(vmRoot).getAbsolutePath());
     a.add("--log-lines");
-    a.add(Integer.toString(4096));
+    a.add(Integer.toString(LOG_LINES_DEFAULT));
 
     for (var e : env(vm)) {
       a.add("--env");

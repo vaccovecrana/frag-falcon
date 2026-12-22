@@ -33,6 +33,12 @@ graalvmNative {
  * Flat, self-contained release distribution: the hypervisor executable plus the
  * native launcher and libkrun shared objects, all in one directory.
  */
+val releaseArtifacts = rootProject.file("gradle/release-artifacts.txt").readLines()
+  .map { it.trim() }
+  .filter { it.isNotEmpty() && !it.startsWith("#") }
+  .map { it.split(Regex("\\s+"), limit = 2) }
+  .map { it[1] }
+
 val distNativeTar = tasks.register<Tar>("distNativeTar") {
   group = "distribution"
   description = "Bundles the native executable and its native runtime into a tar.gz"
@@ -41,9 +47,11 @@ val distNativeTar = tasks.register<Tar>("distNativeTar") {
   archiveFileName.set("frag-falcon-${project.version}.tar.gz")
   destinationDirectory.set(layout.buildDirectory.dir("distributions"))
   into("frag-falcon-${project.version}") {
-    from(layout.buildDirectory.dir("native/nativeCompile")) { include("flc") }
+    from(layout.buildDirectory.dir("native/nativeCompile")) {
+      include(releaseArtifacts.filter { it == "flc" })
+    }
     from(project(":ff-jni").layout.buildDirectory.dir("native")) {
-      include("fg_vmm", "fg_usermap", "fg_jni.so", "libkrun.so.2", "libkrun_init.so.0", "libkrunfw.so.6")
+      include(releaseArtifacts.filter { it != "flc" })
     }
   }
   filePermissions { unix("0755") }

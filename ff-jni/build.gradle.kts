@@ -3,6 +3,12 @@ configure<io.vacco.oss.gitflow.GsPluginProfileExtension> {
 }
 
 val libDir = "src/main/resources/io/vacco/ff"
+val releaseArtifacts = rootProject.file("gradle/release-artifacts.txt").readLines()
+  .map { it.trim() }
+  .filter { it.isNotEmpty() && !it.startsWith("#") }
+  .map { it.split(Regex("\\s+"), limit = 2) }
+val builtArtifacts = releaseArtifacts.filter { it[0] == "built" }.map { it[1] }
+val vendoredArtifacts = releaseArtifacts.filter { it[0] == "vendored" }.map { it[1] }
 
 val nativeBuild = tasks.register<Exec>("nativeBuild") {
   workingDir = projectDir
@@ -15,8 +21,8 @@ val nativeBuild = tasks.register<Exec>("nativeBuild") {
 val installNative = tasks.register<Sync>("installNative") {
   dependsOn(nativeBuild)
   into(layout.buildDirectory.dir("native"))
-  from("out") { include("fg_jni.so", "fg_vmm", "fg_usermap") }
-  from(libDir) { include("libkrun.so.2", "libkrun_init.so.0", "libkrunfw.so.6") }
+  from("out") { include(builtArtifacts) }
+  from(libDir) { include(vendoredArtifacts) }
   filePermissions { unix("0755") }
 }
 
@@ -54,7 +60,7 @@ val setupCaps = tasks.register<Exec>("setupCaps") {
 tasks.processResources {
   dependsOn(nativeBuild)
   from("out") {
-    include("fg_jni.so", "fg_vmm", "fg_usermap")
+    include(builtArtifacts)
     into("io/vacco/ff")
   }
 }
