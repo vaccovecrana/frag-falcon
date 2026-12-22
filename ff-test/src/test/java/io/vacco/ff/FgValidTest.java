@@ -3,7 +3,9 @@ package io.vacco.ff;
 import io.vacco.ff.schema.FgResources;
 import io.vacco.ff.schema.FgService;
 import io.vacco.ff.schema.FgStack;
-import io.vacco.ff.service.FgValid;
+import io.vacco.ff.service.FgErrors;
+import io.vacco.ff.service.FgServiceValid;
+import io.vacco.ff.service.FgStackValid;
 import j8spec.annotation.DefinedOrder;
 import j8spec.junit.J8SpecRunner;
 import org.junit.runner.RunWith;
@@ -36,7 +38,7 @@ public class FgValidTest {
   }
 
   private static List<String> keys(FgStack s) {
-    return FgValid.validate(s).stream().map(v -> v.key).toList();
+    return FgStackValid.validate(s).stream().map(v -> v.key).toList();
   }
 
   static {
@@ -49,7 +51,7 @@ public class FgValidTest {
       s.services.get("svc0").resources = new FgResources();
       s.services.get("svc0").resources.vcpus = 2;
       s.services.get("svc0").resources.ramMib = 256;
-      assertTrue(keys(s).toString(), FgValid.validate(s).isEmpty());
+      assertTrue(keys(s).toString(), FgStackValid.validate(s).isEmpty());
     });
 
     it("rejects an invalid stack id", () -> {
@@ -60,18 +62,18 @@ public class FgValidTest {
       for (var name : List.of("../escape", "/absolute", "", "bad name", "bad/name", "..")) {
         var s = new FgStack().id("s");
         s.services.put(name, svc("docker.io/library/alpine:latest"));
-        var vs = FgValid.validate(s);
+        var vs = FgStackValid.validate(s);
         assertTrue(name, vs.stream().anyMatch(v -> v.key.equals("ff.stack.service.invalidName")));
       }
     });
 
     it("accepts a valid service name and rejects invalid ones directly", () -> {
-      var out = new java.util.ArrayList<io.vacco.ronove.util.RvValidation>();
-      FgValid.validateService("web-1", svc("docker.io/library/alpine:latest"), out);
-      assertTrue(out.toString(), out.isEmpty());
-      FgValid.validateService("../pwn", svc("docker.io/library/alpine:latest"), out);
+      var out = FgErrors.create();
+      FgServiceValid.validate("web-1", svc("docker.io/library/alpine:latest"), out);
+      assertTrue(out.list().toString(), out.isEmpty());
+      FgServiceValid.validate("../pwn", svc("docker.io/library/alpine:latest"), out);
       assertEquals(1, out.size());
-      assertEquals("ff.stack.service.invalidName", out.get(0).key);
+      assertEquals("ff.stack.service.invalidName", out.list().get(0).key);
     });
 
     it("rejects a missing image", () -> {
@@ -133,16 +135,16 @@ public class FgValidTest {
     it("accepts an absolute or blank service working_dir", () -> {
       var absolute = stack("s", svc("docker.io/library/alpine:latest"));
       absolute.services.get("svc0").working_dir = "/workspace";
-      assertTrue(keys(absolute).toString(), FgValid.validate(absolute).isEmpty());
+      assertTrue(keys(absolute).toString(), FgStackValid.validate(absolute).isEmpty());
       var blank = stack("s", svc("docker.io/library/alpine:latest"));
       blank.services.get("svc0").working_dir = "   ";
-      assertTrue(keys(blank).toString(), FgValid.validate(blank).isEmpty());
+      assertTrue(keys(blank).toString(), FgStackValid.validate(blank).isEmpty());
     });
 
     it("rejects a relative service working_dir", () -> {
       var s = stack("s", svc("docker.io/library/alpine:latest"));
       s.services.get("svc0").working_dir = "workspace";
-      var v = FgValid.validate(s).stream()
+      var v = FgStackValid.validate(s).stream()
         .filter(x -> x.key.equals("ff.stack.service.workingDir.relative"))
         .findFirst().orElseThrow();
       assertEquals("services.svc0.working_dir", v.name);
@@ -175,7 +177,7 @@ public class FgValidTest {
     });
 
     it("carries a name and positional params for the UI", () -> {
-      var vs = FgValid.validate(stack("bad id!", svc("docker.io/library/alpine:latest")));
+      var vs = FgStackValid.validate(stack("bad id!", svc("docker.io/library/alpine:latest")));
       var v = vs.stream().filter(x -> x.key.equals("ff.stack.invalidId")).findFirst().orElseThrow();
       assertEquals("id", v.name);
       assertNotNull(v.params);

@@ -3,7 +3,9 @@ package io.vacco.ff;
 import io.vacco.ff.oci.FgEnvVar;
 import io.vacco.ff.oci.FgImage;
 import io.vacco.ff.schema.FgVolume;
-import io.vacco.ff.service.FgValid;
+import io.vacco.ff.service.FgErrors;
+import io.vacco.ff.service.FgImageValid;
+import io.vacco.ff.service.FgVolumeValid;
 import j8spec.annotation.DefinedOrder;
 import j8spec.junit.J8SpecRunner;
 import org.junit.runner.RunWith;
@@ -32,13 +34,13 @@ public class FgImageValidTest {
   }
 
   private static List<String> keys(FgImage img) {
-    return FgValid.validateImage(img).stream().map(v -> v.key).toList();
+    return FgImageValid.validate(img).stream().map(v -> v.key).toList();
   }
 
   static {
     it("accepts a well-formed image", () -> {
       var root = FgTest.freshDir("img-ok");
-      assertTrue(keys(valid(root)).toString(), FgValid.validateImage(valid(root)).isEmpty());
+      assertTrue(keys(valid(root)).toString(), FgImageValid.validate(valid(root)).isEmpty());
     });
 
     it("rejects a missing source and rootDir (the corrupted image.json case)", () -> {
@@ -97,9 +99,9 @@ public class FgImageValidTest {
     });
 
     it("validates a parsed volume", () -> {
-      var out = new java.util.ArrayList<io.vacco.ronove.util.RvValidation>();
-      FgValid.validateVolume(new FgVolume(), "vol", out);
-      var k = out.stream().map(v -> v.key).toList();
+      var out = FgErrors.create();
+      FgVolumeValid.validate(new FgVolume(), "vol", out);
+      var k = out.list().stream().map(v -> v.key).toList();
       assertTrue(k.contains("ff.volume.host.missing"));
       assertTrue(k.contains("ff.volume.guest.absolute"));
     });

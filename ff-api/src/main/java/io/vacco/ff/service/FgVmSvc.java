@@ -9,20 +9,15 @@ import io.vacco.ff.oci.FgImageRef;
 import io.vacco.ff.oci.FgOciProgress;
 import io.vacco.ff.oci.FgOciStore;
 import io.vacco.ff.schema.FgVm;
-import io.vacco.ff.schema.FgVolume;
 import io.vacco.ff.schema.FgVmState;
 import io.vacco.ff.schema.FgVmStatus;
 import io.vacco.ff.util.FgIo;
-import io.vacco.ronove.util.RvValidation;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.io.File;
-import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.Paths;
 import java.util.ArrayList;
-import java.util.Comparator;
 import java.util.List;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
@@ -90,13 +85,7 @@ public class FgVmSvc {
       );
     }
     vm.image = extracted;
-    var violations = FgValid.validateImage(vm.image);
-    if (!violations.isEmpty()) {
-      throw new FgValidationException(
-        "Invalid image metadata for " + vm.image.source + ": " + violations.size() + " error(s)",
-        violations.toArray(RvValidation[]::new)
-      );
-    }
+    FgImageValid.requireValid(vm.image);
     FgIo.toJson(vm.image, imageOf(vmRoot), GSON);
     return vm;
   }
@@ -136,7 +125,7 @@ public class FgVmSvc {
       log.warn("image metadata [{}] is empty; will re-provision", kv("image", f));
       return null;
     }
-    var violations = FgValid.validateImage(img);
+    var violations = FgImageValid.validate(img);
     if (!violations.isEmpty()) {
       log.warn(
         "image metadata [{}] is invalid ({}); will re-provision: {}",
@@ -148,51 +137,7 @@ public class FgVmSvc {
   }
 
   public static void validateWorkingDir(FgVm vm, File vmRoot) {
-    var workdir = FgVmLaunch.workingDir(vm);
-    if (workdir == null) {
-      return;
-    }
-    if (!workingDirExists(vm, vmRoot, workdir)) {
-      throw new IllegalStateException(
-        "Working directory [" + workdir + "] does not exist in the guest rootfs; "
-          + "create it in the image or mount it as a volume"
-      );
-    }
-  }
-
-  private static boolean workingDirExists(FgVm vm, File vmRoot, String workingDir) {
-    Path guest;
-    try {
-      guest = Paths.get(workingDir).normalize();
-    } catch (Exception e) {
-      return false;
-    }
-    if (!guest.isAbsolute()) {
-      return false;
-    }
-    if (guest.getNameCount() == 0) {
-      return true;
-    }
-    var volumes = new ArrayList<FgVolume>(vm.volumes);
-    volumes.sort(Comparator.comparingInt((FgVolume v) ->
-      v.guestPath == null ? 0 : Paths.get(v.guestPath).normalize().getNameCount()
-    ).reversed());
-    for (var v : volumes) {
-      if (v.guestPath == null || v.hostPath == null) {
-        continue;
-      }
-      var volGuest = Paths.get(v.guestPath).normalize();
-      if (guest.startsWith(volGuest)) {
-        var rel = volGuest.relativize(guest);
-        return Files.isDirectory(Paths.get(v.hostPath).resolve(rel).normalize());
-      }
-      if (volGuest.startsWith(guest)) {
-        return true;
-      }
-    }
-    var root = rootfsOf(vmRoot).toPath().toAbsolutePath().normalize();
-    var target = root.resolve(guest.toString().substring(1)).normalize();
-    return target.startsWith(root) && Files.isDirectory(target);
+    FgWorkingDirValid.requireExists(vm, vmRoot);
   }
 
   /**
@@ -370,7 +315,7 @@ public class FgVmSvc {
         tapDown(tapName);
       } catch (Exception e) {
         failures.add(new IllegalStateException(
-          "Unable to remove TAP [" + tapName + "] for VM [" + vmid + "]: " + errorMessage(e), e
+          "Unable to remove TAP [" + tapName + "] for VM [" + vmid + "]: " + FgErrors.describe(e), e
         ));
       }
     }
@@ -410,17 +355,9 @@ public class FgVmSvc {
       }
     }
     throw new IllegalStateException(
-      "Unable to remove TAP [" + tapName + "] after " + TAP_DOWN_ATTEMPTS + " attempts: " + errorMessage(last),
+      "Unable to remove TAP [" + tapName + "] after " + TAP_DOWN_ATTEMPTS + " attempts: " + FgErrors.describe(last),
       last
     );
-  }
-
-  private static String errorMessage(Throwable e) {
-    if (e == null) {
-      return "unknown error";
-    }
-    var message = e.getMessage();
-    return message == null || message.isBlank() ? e.getClass().getSimpleName() : message;
   }
 
   public static FgVmStatus statusOf(FgVm vm) {

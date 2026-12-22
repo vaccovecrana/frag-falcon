@@ -86,7 +86,7 @@ public final class FgStackSvc implements AutoCloseable {
   /* ----- paths -------------------------------------------------------- */
 
   public File stackDir(String id) {
-    FgValid.requireStackId(id);
+    FgStackValid.requireId(id);
     return new File(vmDir, id);
   }
 
@@ -95,8 +95,8 @@ public final class FgStackSvc implements AutoCloseable {
   }
 
   public File serviceDir(String id, String service) {
-    FgValid.requireStackId(id);
-    FgValid.requireServiceName(service);
+    FgStackValid.requireId(id);
+    FgServiceValid.requireName(service);
     return new File(stackDir(id), service);
   }
 
@@ -107,34 +107,15 @@ public final class FgStackSvc implements AutoCloseable {
   /* ----- persistence -------------------------------------------------- */
 
   public FgStack save(FgStack stack) {
-    validate(stack);
-    if (stack.bridge != null && !stack.bridge.isBlank()
-      && !FgJni.getLinuxBridgeInterfaces().contains(stack.bridge)) {
-      throw new FgValidationException(
-        "Unknown Linux bridge: " + stack.bridge,
-        RvValidation.of("ff.stack.unknownBridge").withName("bridge").withParam("0", stack.bridge)
-      );
-    }
+    FgStackValid.requireValid(stack);
+    FgStackValid.requireKnownBridge(stack.bridge, FgJni.getLinuxBridgeInterfaces());
     FgIo.mkDirs(stackDir(stack.id));
     FgIo.toJson(stack, stackJson(stack.id), gson);
     return stack;
   }
 
-  /**
-   * Runs the validation rules and throws a validation error listing every violation.
-   */
-  private static void validate(FgStack stack) {
-    var violations = FgValid.validate(stack);
-    if (!violations.isEmpty()) {
-      throw new FgValidationException(
-        "Invalid stack definition: " + violations.size() + " error(s)",
-        violations.toArray(RvValidation[]::new)
-      );
-    }
-  }
-
   public FgStack load(String id) {
-    FgValid.requireStackId(id);
+    FgStackValid.requireId(id);
     var f = stackJson(id);
     if (!f.isFile()) {
       throw new IllegalArgumentException("No such stack: " + id);
@@ -144,7 +125,7 @@ public final class FgStackSvc implements AutoCloseable {
       stack = FgIo.fromJson(f, FgStack.class, gson);
     } catch (RuntimeException e) {
       throw new IllegalStateException(
-        "Unable to read stack definition [" + id + "] from [" + f + "]: " + errorMessage(e), e
+        "Unable to read stack definition [" + id + "] from [" + f + "]: " + FgErrors.describe(e), e
       );
     }
     if (stack == null) {
@@ -153,7 +134,7 @@ public final class FgStackSvc implements AutoCloseable {
       );
     }
     try {
-      FgValid.requireStackIdentifiers(id, stack);
+      FgStackValid.requireIdentifiers(id, stack);
     } catch (FgValidationException e) {
       throw new FgValidationException(
         "Invalid stack definition [" + id + "] at [" + f + "]: " + e.getMessage(),
@@ -163,18 +144,9 @@ public final class FgStackSvc implements AutoCloseable {
     return stack;
   }
 
-  private static String errorMessage(RuntimeException e) {
-    if (e instanceof FgValidationException ve && !ve.validations.isEmpty()) {
-      var keys = ve.validations.stream().map(v -> v.key).toList();
-      return e.getMessage() + " [" + String.join(", ", keys) + "]";
-    }
-    var message = e.getMessage();
-    return message == null || message.isBlank() ? e.getClass().getSimpleName() : message;
-  }
-
   private FgStackStatus failedStatus(String id, RuntimeException e) {
     var f = stackJson(id);
-    var reason = errorMessage(e);
+    var reason = FgErrors.describe(e);
     log.warn("stack definition [{}] at [{}] is corrupt or invalid: {}", id, f, reason);
     return FgStackStatus.of(id)
       .withError(reason)
@@ -187,7 +159,7 @@ public final class FgStackSvc implements AutoCloseable {
     if (dirs != null) {
       for (var d : dirs) {
         var name = d.getName();
-        if (FgValid.validStackId(name) && stackJson(name).isFile()) {
+        if (FgStackValid.validId(name) && stackJson(name).isFile()) {
           try {
             out.add(status(name));
           } catch (RuntimeException e) {
@@ -225,7 +197,7 @@ public final class FgStackSvc implements AutoCloseable {
 
   private synchronized void claimAll(String id, List<String> services) {
     for (var service : services) {
-      FgValid.requireServiceName(service);
+      FgServiceValid.requireName(service);
       if (active.contains(key(id, service))) {
         throw new FgBusyException(id, service);
       }
@@ -242,9 +214,10 @@ public final class FgStackSvc implements AutoCloseable {
   }
 
   public FgStackStatus start(String id) {
-    FgValid.requireStackId(id);
+    FgStackValid.requireId(id);
     var stack = load(id);
-    validate(stack);
+    FgStackValid.requireValid(stack);
+    FgStackValid.requireKnownBridge(stack.bridge, FgJni.getLinuxBridgeInterfaces());
     var order = FgStackPlan.startOrder(stack);
     claimAll(id, order);
     try {
@@ -302,7 +275,7 @@ public final class FgStackSvc implements AutoCloseable {
   }
 
   FgStackStatus stop(String id, FgStopOp stopOp) {
-    FgValid.requireStackId(id);
+    FgStackValid.requireId(id);
     var stack = load(id);
     var order = FgStackPlan.stopOrder(stack);
     claimAll(id, order);
@@ -355,18 +328,13 @@ public final class FgStackSvc implements AutoCloseable {
    * fully stopped.
    */
   public FgStackStatus update(String id) {
-    FgValid.requireStackId(id);
+    FgStackValid.requireId(id);
     var stack = load(id);
     var services = stack.serviceNames();
     claimAll(id, services);
     try {
       for (var service : services) {
-        if (FgProc.pidOf(FgVmId.of(id, service)) > 0) {
-          throw new FgConflictException(
-            "Stack service is running: " + id + "/" + service,
-            RvValidation.of("ff.stack.running").withName("status").withParam("0", service)
-          );
-        }
+        FgStackValid.requireStopped(id, service, FgProc.pidOf(FgVmId.of(id, service)));
       }
       for (var service : services) {
         live.remove(key(id, service));
@@ -387,7 +355,7 @@ public final class FgStackSvc implements AutoCloseable {
   }
 
   void delete(String id, FgStopOp stopOp) {
-    FgValid.requireStackId(id);
+    FgStackValid.requireId(id);
     if (!claim(id, id)) {
       throw new FgBusyException(id, id);
     }
@@ -405,7 +373,7 @@ public final class FgStackSvc implements AutoCloseable {
   /* ----- status / logs ------------------------------------------------ */
 
   public FgStackStatus status(String id) {
-    FgValid.requireStackId(id);
+    FgStackValid.requireId(id);
     FgStack stack;
     try {
       stack = load(id);
@@ -454,7 +422,7 @@ public final class FgStackSvc implements AutoCloseable {
   }
 
   public Map<String, String> logs(String id) {
-    FgValid.requireStackId(id);
+    FgStackValid.requireId(id);
     var stack = load(id);
     var out = new LinkedHashMap<String, String>();
     for (var service : stack.serviceNames()) {
@@ -464,16 +432,16 @@ public final class FgStackSvc implements AutoCloseable {
   }
 
   public void logsDelete(String id, String service) {
-    FgValid.requireStackId(id);
-    FgValid.requireServiceName(service);
+    FgStackValid.requireId(id);
+    FgServiceValid.requireName(service);
     FgVmSvc.logsDelete(serviceDir(id, service));
   }
 
   /* ----- stack -> VM mapping ----------------------------------------- */
 
   public FgVm toVm(FgStack stack, String service) {
-    FgValid.requireStackId(stack == null ? null : stack.id);
-    FgValid.requireServiceName(service);
+    FgStackValid.requireId(stack == null ? null : stack.id);
+    FgServiceValid.requireName(service);
     var svc = stack.services.get(service);
     if (svc == null) {
       throw new IllegalArgumentException("No such service: " + service);
@@ -526,7 +494,7 @@ public final class FgStackSvc implements AutoCloseable {
       return;
     }
     for (var d : dirs) {
-      if (!FgValid.validStackId(d.getName()) || !stackJson(d.getName()).isFile()) {
+      if (!FgStackValid.validId(d.getName()) || !stackJson(d.getName()).isFile()) {
         continue;
       }
       try {
@@ -556,7 +524,7 @@ public final class FgStackSvc implements AutoCloseable {
   private void tick() {
     long now = System.currentTimeMillis();
     for (var mon : monitored.values()) {
-      if (!mon.desired || !restartEnabled(mon.policy)) {
+      if (!mon.desired || !FgServiceValid.restartEnabled(mon.policy)) {
         continue;
       }
       if (FgProc.pidOf(mon.vmid) > 0) {
@@ -578,10 +546,6 @@ public final class FgStackSvc implements AutoCloseable {
         release(mon.stackId, mon.service);
       }
     }
-  }
-
-  private static boolean restartEnabled(String policy) {
-    return "always".equals(policy) || "unless-stopped".equals(policy) || "on-failure".equals(policy);
   }
 
   private FgOciProgress progressListener(String id, String service) {
