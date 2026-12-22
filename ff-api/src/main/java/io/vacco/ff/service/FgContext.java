@@ -45,11 +45,13 @@ public class FgContext implements Closeable {
     if (!cap.ok()) {
       log.error(
         "vm launcher [{}] cannot create TAP devices: CAP_NET_ADMIN is not available. "
-          + "Grant it once, then restart:\n"
-          + "  sudo setcap cap_net_admin+ep {}\n"
-          + "or run under systemd with AmbientCapabilities=CAP_NET_ADMIN, or as root. "
-          + "See deploy/setup.sh.",
-        FgProc.launcherPath(), FgProc.launcherPath()
+          + "Production: run under the systemd unit (AmbientCapabilities=CAP_NET_ADMIN; "
+          + "see deploy/flc.service and deploy/setup.sh) or as root. "
+          + "Development/tests only: sudo bash ff-jni/setup-caps.sh "
+          + "(applies cap_net_admin+ep to build-tree launchers; never setcap a deployed "
+          + "fg_vmm because secure-execution mode breaks libkrun*.so resolution). "
+          + "See CAVEATS.md §4.",
+        FgProc.launcherPath()
       );
       throw new IllegalStateException("CAP_NET_ADMIN unavailable for " + FgProc.launcherPath());
     }

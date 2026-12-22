@@ -44,7 +44,7 @@ gradle :ff-test:test --rerun-tasks   # force re-run (boot test is not cheap)
 - The Alpine boot test requires **`/dev/kvm`** access and **network** (it pulls the image).
   Volume tests need a mount namespace: the launcher uses an unprivileged user
   namespace, so no root is required (see CAVEATS §14).
-- Build-only CI (no KVM/caps/network): `gradle :ff-test:test -PskipPrivilegedTests`
+- Build-only runs (no KVM/caps/network): `gradle :ff-test:test -PskipPrivilegedTests`
   (or `FF_SKIP_PRIVILEGED_TESTS=1`) excludes the boot/DHCP/E2E/image-pull tests.
 - **UI visual audit**: `npm --prefix ff-ui run visual` (or `gradle :ff-ui:visual`)
   captures each screen/state at desktop + mobile viewports to
@@ -62,30 +62,35 @@ gradle :ff-test:test --rerun-tasks   # force re-run (boot test is not cheap)
   `nosuid,nodev,noexec`. See CAVEATS §20.
 - `ff-jni`'s native code is built by `make` (invoked from Gradle's `nativeBuild` task);
   it needs `cc` and `JAVA_HOME` (set). Rebuild directly with `make -C ff-jni`.
-- The **network test** needs `cap_net_admin` on the launcher: run
-  `sudo bash ff-jni/setup-caps.sh` (again after any launcher rebuild). Without it the
-  test no-ops.
-- CI/GitHub Actions is intentionally **out of scope for now** — do not build it out yet.
+- The **network/boot tests** need `cap_net_admin` on the launcher: run
+  `sudo bash ff-jni/setup-caps.sh` (again after any launcher rebuild). They hard-require
+  the full platform and fail when it is missing; build-only runs exclude them with
+  `-PskipPrivilegedTests`.
+- PR CI is not configured. The only GitHub Actions workflow is release-only:
+  `.github/workflows/main.yml` runs on `release: created` to build and upload the
+  immutable `frag-falcon-<tag>.tar.gz` plus `.sha256` with pinned action/image refs.
+  Do not broaden CI into a PR workflow without direction.
 
 ## Module layout
 
 ```
 ff-jni    Host primitives (JNI) + the native C VM launcher; vendors the libkrun
           shared objects. Built by a Makefile (invoked from Gradle) with `cc`.
-ff-oci    OCI registry client + kernel-confined tar extraction (via ff-jni's
-          openat2 RESOLVE_IN_ROOT extractor) to a rootfs dir, with a persistent
-          content-addressable blob cache (gson + slf4j-api). → ff-jni.
-ff-test   Centralized tests for all modules.
-ff-api    Domain model, VM lifecycle services, stack model + topo, supervisor, and
-          the stack-oriented ronove REST API. Generates TS types (`build/rpc.ts`).
-ff-app    Thin packaging module (application, mainClass `io.vacco.ff.FgMain`).
-ff-ui     Preact SPA (vf-* design system) — stack list/detail/edit; built with
+ff-api    Domain model, VM lifecycle services, stack model + topo, supervisor,
+          the stack-oriented ronove REST API, and the OCI registry client +
+          kernel-confined extraction/blob cache (`io.vacco.ff.oci`, using
+          ff-jni's openat2 RESOLVE_IN_ROOT extractor). Generates TS types in
+          `ff-ui/src/rpc.ts`.
+ff-app    Thin packaging module (Gradle name `flc`, mainClass `io.vacco.ff.FgMain`).
+ff-ui     Preact SPA (`ff-*` design system) — stack list/detail/edit; built with
           rspack+sass via the Gradle node plugin; bundled into `flc`.
+ff-test   Centralized Java/j8spec tests for all modules.
 ```
 
-Dependency direction: `ff-api` → `ff-jni`, `ff-ui`; `ff-test → ff-jni, ff-api`.
-Do not introduce cycles. `ff-krun` and `ff-vmm` were retired
-in M3 (the C launcher owns libkrun).
+Dependency direction: `ff-api` → `ff-jni`, `ff-ui`; `ff-app` → `ff-api`;
+`ff-test` → `ff-api`. Do not introduce cycles. `ff-krun` and `ff-vmm` were retired
+in M3 (the C launcher owns libkrun); the old OCI module was folded into
+`ff-api` under `io.vacco.ff.oci`.
 
 ## Conventions
 
@@ -99,13 +104,14 @@ in M3 (the C launcher owns libkrun).
 - **Class naming: every Java class MUST use the `Fg` prefix** (e.g. `FgJni`,
   `FgProc`, `FgDockerIo`, `FgVmBootTest`). C files use the `fg_` prefix
   (e.g. `fg_proc.c`, `fg_vmm.c`). This mirrors the old codebase.
-- **Tests live in `ff-test`**, not in the modules under test. Move/centralize any
-  test code there.
+- **Java tests live in `ff-test`**, not in the modules under test. Move/centralize
+  any Java test code there. UI browser/visual tests live in `ff-ui/test/` and run
+  through the `ff-ui` npm/Gradle tasks.
 - **REST responses use `RvResult` envelopes.** Every controller endpoint returns
-  an `RvResponse<<X>Result>` whose body is an `RvResult` subclass (under
-  `ff-api/.../api/result/`) — set on **both** success and failure (failure:
-  `withError`, plus `validations` from `FgValidationException`). Never return an
-  empty error body. See CAVEATS §16.
+  an `RvResponse<<X>Result>` whose body is an `RvResult` subclass in package
+  `io.vacco.ff.dto` (`ff-api/src/main/java/io/vacco/ff/dto/`) — set on **both**
+  success and failure (failure: `withError`, plus `validations` from
+  `FgValidationException`). Never return an empty error body. See CAVEATS §16.
 - **Incremental migration**: keep what is still useful, drop what libkrun now
   provides. Prefer porting/adapting old code over rewriting from scratch.
 - **Do not add comments** unless asked.
@@ -117,8 +123,10 @@ in M3 (the C launcher owns libkrun).
    exits, so `krun_vmm_run_and_exit` never returns on success and terminates its
    host process. Never host a VM (or call `krun_vmm_run_and_exit`) in the
    hypervisor's JVM or a JUnit test JVM.
-   The native launcher `ff-jni/src/vmm/fg_vmm.c` is one process per VM; `FgProc`
-   spawns it and `ff-test` waits on it.
+   The native launcher `ff-jni/src/vmm/fg_vmm.c` is one process per VM; production
+   spawns it via `FgProc.spawn` (`posix_spawn`) and the launcher double-forks and
+   daemonizes itself. Java boot tests launch `fg_vmm --foreground` directly via
+   `ProcessBuilder` and wait for its exit.
 2. **Every unprivileged VM uses user + mount namespaces.** The launcher `unshare`s
    a mount namespace (`CLONE_NEWNS` as root) and, when unprivileged, a user
    namespace (`CLONE_NEWUSER|CLONE_NEWNS`) for **every** VM, not just volume-bearing
@@ -141,12 +149,17 @@ in M3 (the C launcher owns libkrun).
 3. **Console ports must be named** `krun-stdin` / `krun-stdout` / `krun-stderr` —
    use `krun_console_builder_add_default_console`. Custom-named inout ports yield no
    workload stdout.
-4. **Keep the launcher's `LD_LIBRARY_PATH`** pointing at the extracted libkrun libs;
-   libkrun `dlopen`s `libkrunfw.so.6` by soname (no env override inside libkrun).
+4. **Point the launcher at its native library directory** (`FgNative.home()` /
+   `FF_NATIVE_DIR`; development uses `LD_LIBRARY_PATH` and the build's absolute
+   `RUNPATH`); libkrun `dlopen`s `libkrunfw.so.6` by soname (no env override inside
+   libkrun), and production resolves sibling libs through `$ORIGIN`.
 5. **OCI extraction must be idempotent**: clear the rootfs dir before extraction and
    delete existing entries before recreating symlinks/hardlinks.
-6. **Close the extraction `OutputStream` before `execve`** — an unclosed stream makes
-   the launcher fail with `ETXTBSY` ("Text file busy").
+6. **Native artifacts are not extracted**: the release ships `flc`, `fg_vmm`,
+   `fg_usermap`, `fg_jni.so` and libkrun libs flat beside each other, resolved by
+   `FgNative` via `/proc/self/exe` (or `FF_NATIVE_DIR`). The old ETXTBSY hazard from
+   extracting the launcher resource is historical; still close any executable file
+   written at runtime before `execve`.
 7. **TAP/bridge networking** needs `cap_net_admin`. The tap must be pre-created
    persistent (a tap can only be attached by one process). `fg_vmm` cleans up its
    TAP on exit via a forked watcher (deletes by ifindex), and `--tap-up` is
@@ -187,39 +200,49 @@ in M3 (the C launcher owns libkrun).
 ## Technology choices
 
 - Backend frameworks: **murmux** (HTTP), **ronove** (REST + TS codegen), **shax**
-  (slf4j backend). Use **ronove plugin `3.0.0`** and dependency
-  `io.vacco.ronove:rv-kit-murmux:3.0.0` (includes murmux and building blocks).
-- Build plugin: **`io.vacco.oss.gitflow` 1.9.0** (org config `vacco-oss-java-25`).
-- Logging: `io.vacco.shax:shax:2.0.18.1`; JSON: `com.google.code.gson:gson:2.11.0`.
+  (slf4j backend). The ronove plugin and `io.vacco.ronove:rv-kit-murmux` share the
+  `ronove` version alias in `gradle/libs.versions.toml` (includes murmux and
+  building blocks).
+- Build plugin: **`io.vacco.oss.gitflow`** (version alias `gitflowPl` in
+  `gradle/libs.versions.toml`; org config `vacco-oss-java-25`).
+- Logging: `io.vacco.shax:shax`; JSON: `com.google.code.gson:gson`. All dependency
+  versions live in `gradle/libs.versions.toml` (`ronove`, `gitflowPl`, `graalPl`,
+  `nodePl` in `[versions]`, libraries in `[libraries]`); do not copy version numbers
+  into this file.
 - FFM bindings are **not used** (retired in M3). libkrun is driven from C by the
   native launcher `ff-jni/src/vmm/fg_vmm.c`, compiled by `ff-jni/Makefile` with `cc`
   and linked against the vendored libs via `-l:libkrun.so.2 -l:libkrun_init.so.0`.
-  Host primitives (TAP/raw/proc) are exposed through the JNI shim `fg_jni.c` +
-  `FgJni.java`.
+  Host primitives (process spawn, TAP/netlink, kernel-confined extraction/removal,
+  bridge discovery) are exposed through the JNI shim `fg_jni.c` + `FgJni.java`.
 
 ## Packaging
 
 Release = a flat `tar.gz` (`gradle :flc:distNativeTar`) containing the GraalVM
-native `ff-app`, `fg_vmm`, and the libkrun `.so`s. At runtime `FgNative` resolves
-their directory from `/proc/self/exe` (override `FF_NATIVE_DIR`; no resource
-extraction).
+native `flc` (from the `ff-app` project named `flc`), `fg_vmm`, `fg_usermap`,
+`fg_jni.so`, and the libkrun shared libraries (`libkrun.so.2`,
+`libkrun_init.so.0`, `libkrunfw.so.6`). At runtime `FgNative` resolves their
+directory from `/proc/self/exe` (override `FF_NATIVE_DIR`; no resource extraction).
 
-The deployment is **rootless**: a service user owns the vm dir and runs `ff-app`;
-the systemd unit grants `fg_vmm` `cap_net_admin` via `AmbientCapabilities`
-(**never `setcap`** — a file cap forces secure-execution mode and breaks
-`$ORIGIN`), sets `KillMode=process` so service restarts leave VM launchers
-running for re-adoption, and `deploy/setup.sh` stages release binaries on the
-install filesystem and renames them into place (preserving running mappings and
-`fg_usermap` ownership/mode/caps); the user is in the `kvm` group; the vm dir is
-mounted `nosuid,nodev,noexec` host-wide. See `deploy/setup.sh`,
-`deploy/flc.service`, and CAVEATS §4, §14–§15 and §19.
+The deployment is **rootless**: a service user owns the vm dir and runs `flc`;
+the systemd unit grants the service `CAP_NET_ADMIN` via
+`AmbientCapabilities=CAP_NET_ADMIN` (inherited by the launcher; **never `setcap`**
+a deployed `fg_vmm` — a file cap forces secure-execution mode and breaks
+`$ORIGIN`; only development/tests use `ff-jni/setup-caps.sh`), sets
+`KillMode=process` so service restarts leave VM launchers running for re-adoption,
+and `deploy/setup.sh` stages release binaries on the install filesystem and
+renames them into place (preserving running mappings and `fg_usermap`
+ownership/mode/caps); the user is in the `kvm` group; the vm dir is mounted
+`nosuid,nodev,noexec` host-wide. See `deploy/setup.sh`, `deploy/flc.service`, and
+CAVEATS §4, §14–§15 and §19.
 
-## UI direction (when the UI milestone starts)
+## UI conventions
 
-- Keep the **Preact** codebase; structure it as a master/detail stack dashboard
-  (stack list, status pills, action button groups, streaming terminal).
-- Follow the `vf-*` design system and add widget classes as needed.
-- Networking target is **virtio-net + TAP + bridge** (reuse the native TAP/DHCP code).
+- The **Preact** SPA is implemented as a master/detail stack dashboard (stack
+  list, status pills, action button groups, auto-polled log viewer), with a
+  YAML↔form editor; keep changes in that structure.
+- Follow the `ff-*` design system and add widget classes as needed.
+- Networking is **virtio-net + TAP + bridge** using the native TAP lifecycle and
+  libkrun's in-guest DHCP with retry/renewal.
 
 ## Memory (Engram)
 

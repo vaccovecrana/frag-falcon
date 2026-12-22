@@ -64,9 +64,10 @@ const FfServiceCard = (
         <label class="ff-form-label">Restart policy</label>
         <select
           class="ff-input"
-          value={service.restart || "unless-stopped"}
-          onChange={(e: any) => onChange({restart: e.target.value})}
+          value={service.restart || ""}
+          onChange={(e: any) => onChange({restart: e.target.value || undefined})}
         >
+          <option value="">unset (no restart)</option>
           {RESTART_POLICIES.map(p => <option value={p}>{p}</option>)}
         </select>
       </div>

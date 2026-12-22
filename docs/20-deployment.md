@@ -62,15 +62,18 @@ The installer also stages the release on the install filesystem and renames
 files into place, so running `fg_vmm`/`libkrun*.so` mappings are not overwritten
 in place.
 
-`flc` **refuses to start** if it lacks `CAP_NET_ADMIN` (the systemd unit grants it
-via `AmbientCapabilities`), since it could not create the per-VM TAP devices a
-stack needs.
+`flc` **refuses to start** if it lacks `CAP_NET_ADMIN`, since it could not create
+the per-VM TAP devices a stack needs. Production grants it through the systemd
+unit's `AmbientCapabilities=CAP_NET_ADMIN` (see `deploy/flc.service` and
+`deploy/setup.sh`) or by running as root.
 
 > **Do not `setcap` the deployed `fg_vmm`.** A file-capped binary runs in the
 > loader's secure-execution mode, which ignores `$ORIGIN`; the launcher would then
 > fail to find the `libkrun*.so` files sitting beside it. `AmbientCapabilities`
 > grants the same capability without triggering secure mode, so the flat
-> distribution stays relocatable. See
+> distribution stays relocatable. For development and tests only, run
+> `sudo bash ff-jni/setup-caps.sh`; that flow relies on the dev build's absolute
+> `RUNPATH`. See
 > [CAVEATS §4](https://github.com/vaccovecrana/frag-falcon/blob/main/CAVEATS.md).
 
 ## Quick start (Debian/systemd)

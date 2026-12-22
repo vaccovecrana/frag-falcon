@@ -6,14 +6,19 @@ VPN.
 
 ## Design
 
-- **Rootless.** The hypervisor runs unprivileged. The only privileged pieces are
-  a file capability (`cap_net_admin`) on the launcher and membership in the `kvm`
-  group — both delegated to the OS once (see [Deployment](20-deployment.md)).
-  Every unprivileged VM launcher enters a private user + mount namespace, with
-  `fg_usermap` mapping the service user's subuid/subgid range (keyed by
-  username/UID, with checked map writes that abort on failure); persistent TAPs are
-  created owned by the service user so they can be attached from inside that
-  namespace.
+- **Rootless.** The hypervisor runs unprivileged, with privilege delegated to the
+  OS once (see [Deployment](20-deployment.md)). The privileged runtime pieces are:
+  the `CAP_NET_ADMIN` capability for TAP create/attach/open, granted in production
+  through the systemd unit's `AmbientCapabilities=CAP_NET_ADMIN` (file capabilities
+  on `fg_vmm` are development/test-only and must never be applied to the deployed
+  launcher); the root-owned `fg_usermap` helper (`0750`, file capabilities
+  `cap_setuid,cap_setgid`) that maps the service user's subuid/subgid range
+  (keyed by username/UID, with checked map writes that abort on failure) into each
+  unprivileged VM user namespace; and membership in the `kvm` group for
+  `/dev/kvm`. `deploy/setup.sh` runs once as root to provision these pieces.
+  Every unprivileged VM launcher enters a private user + mount namespace, and
+  persistent TAPs are created owned by the service user so they can be attached
+  from inside that namespace.
 - **Safe cleanup of guest-writable trees.** Guest `chown` can create rootfs
   entries owned by mapped subuids. Image-update and stack-delete cleanup uses
   `fg_vmm --rm-tree`, which enters the same namespace mapping and removes entries
@@ -25,8 +30,9 @@ VPN.
   rejected, declared sizes are bounded and checked for overflow, directory/
   file/symlink type collisions fail fast, and whiteout/opaque removal checks
   allocation/read/unlink failures with a bounded recursion depth. Rootless
-  extraction maps ownership to the service user (guest root) rather than
-  silently ignoring failed chowns; see [CAVEATS §15](https://github.com/vaccovecrana/frag-falcon/blob/main/CAVEATS.md).
+  extraction deliberately assigns ownership to the service user (guest root);
+  when extraction runs as root, checked `fchown` calls preserve tar-declared
+  ownership and fail on error. See [CAVEATS §15](https://github.com/vaccovecrana/frag-falcon/blob/main/CAVEATS.md).
 - **Bounded layer expansion.** Gzip layer expansion is capped per image by
   explicit limits (`FgOciLimits`: 128 layers, 4 GiB per expanded layer, 16 GiB
   cumulative expanded bytes, 100:1 compression ratio by default), with

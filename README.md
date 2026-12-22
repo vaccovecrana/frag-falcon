@@ -7,8 +7,8 @@ containers can be given host directories as volumes without raw disk images.
 - **Frameworks**: `murmux` (HTTP), `ronove` (REST + TS codegen), `shax` (logging).
 - **VM backplane**: libkrun 2.0 (with a bounded-log launcher and kernel-confined
   OCI layer extraction).
-- **Packaging**: a single GraalVM native executable plus the native launcher and
-  libkrun shared objects, shipped as a flat `tar.gz`.
+- **Packaging**: a single GraalVM native executable plus the native launcher,
+  `fg_usermap` helper, JNI shim and libkrun shared objects, shipped as a flat `tar.gz`.
 
 ## Build
 
@@ -26,14 +26,15 @@ and unpacks to a flat directory:
 frag-falcon-<version>/
   flc                 # the hypervisor (GraalVM native executable)
   fg_vmm              # per-VM native launcher
+  fg_usermap          # subuid/subgid -> user-namespace mapping helper
   fg_jni.so           # host primitives (JNI)
   libkrun.so.2
   libkrun_init.so.0
   libkrunfw.so.6
 ```
 
-Run it from that directory: the executable finds `fg_vmm` and the libkrun
-libraries beside itself.
+Run it from that directory: the executable finds `fg_vmm`, `fg_usermap`,
+`fg_jni.so` and the libkrun libraries beside itself.
 
 ### Rootless deployment
 
@@ -64,13 +65,16 @@ immutable versioned `frag-falcon-<tag>.tar.gz` assets with a matching `.sha256`
 sidecar. `deploy/flc.service` mirrors the generated unit for reference. The
 hypervisor never needs root.
 
-`flc` **refuses to start** if it lacks `CAP_NET_ADMIN` (the systemd unit grants it
-via `AmbientCapabilities`), since it could not create the per-VM TAP devices a
-stack needs. Rootfs and stack cleanup runs through `fg_vmm --rm-tree`, which
-enters the same user-namespace mapping so mapped subuid-owned files chowned by a
-guest are removed cleanly. Do **not** `setcap` the deployed `fg_vmm`: a
-file-capped binary runs in the loader's secure-execution mode and cannot resolve
-the `libkrun*.so` files beside it.
+`flc` **refuses to start** if it lacks `CAP_NET_ADMIN`, since it could not create
+the per-VM TAP devices a stack needs. Production grants it through the systemd
+unit's `AmbientCapabilities=CAP_NET_ADMIN` (see `deploy/flc.service` and
+`deploy/setup.sh`) or by running as root. Development and tests only: run
+`sudo bash ff-jni/setup-caps.sh` to apply the capability to build-tree launchers.
+Do **not** `setcap` the deployed `fg_vmm`: a file-capped binary runs in the
+loader's secure-execution mode and cannot resolve the `libkrun*.so` files beside
+it. Rootfs and stack cleanup runs through `fg_vmm --rm-tree`, which enters the
+same user-namespace mapping so mapped subuid-owned files chowned by a guest are
+removed cleanly.
 
 ```
 --vm-dir=PATH        VM storage directory (required)
@@ -167,8 +171,13 @@ ff-jni    Host primitives (JNI): process spawn, kernel-confined tar extraction,
 ff-api    Domain model, VM lifecycle, stack model + supervisor, the ronove REST
           API, and the OCI client.
 ff-app    Packaging: the GraalVM native executable and the release distribution.
+ff-ui     Preact SPA (the ff-* design system), bundled into `flc`.
 ff-test   Integration and security tests.
 ```
 
 See `PLAN.md` for the migration roadmap and `CAVEATS.md` for integration caveats
 (host-directory volumes, bounded logs, kernel-confined extraction, and more).
+
+## License
+
+Apache License 2.0 — see [LICENSE](LICENSE).
