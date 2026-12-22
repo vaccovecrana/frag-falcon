@@ -83,7 +83,17 @@ removed cleanly.
 --api-port=PORT      API port (default 7070)
 --log-format=FORMAT  text|json (default text)
 --log-level=LEVEL    error|warning|info|debug|trace (default info)
+--token-registries=LIST
+                     registries allowed to request anonymous Bearer tokens
+                     (comma-separated, repeatable; default none)
 ```
+
+`--token-registries` enables anonymous pull-token requests for registries that
+return a standard `401` `WWW-Authenticate: Bearer` challenge. There is no
+hard-coded registry allowlist in `flc`; the deployed systemd unit passes
+`--token-registries=docker.io,ghcr.io` by default, and operators can append
+other registries such as `codefloe.com`. Private registry credentials remain
+unsupported.
 
 `--vm-dir` holds the extracted rootfs, stack definitions and logs (the working
 set, on fast storage). `--oci-dir` holds the downloaded layer blob cache

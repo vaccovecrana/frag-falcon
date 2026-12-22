@@ -8,6 +8,7 @@ import io.vacco.ff.oci.FgImage;
 import io.vacco.ff.oci.FgImageRef;
 import io.vacco.ff.oci.FgOciProgress;
 import io.vacco.ff.oci.FgOciStore;
+import io.vacco.ff.oci.FgRegistryAuthPolicy;
 import io.vacco.ff.schema.FgVm;
 import io.vacco.ff.schema.FgVmState;
 import io.vacco.ff.schema.FgVmStatus;
@@ -75,10 +76,15 @@ public class FgVmSvc {
    * reaches boot or gets persisted.
    */
   public static FgVm build(FgVm vm, File vmRoot, FgOciStore store, FgOciProgress progress) {
+    return build(vm, vmRoot, store, progress, FgRegistryAuthPolicy.empty());
+  }
+
+  public static FgVm build(FgVm vm, File vmRoot, FgOciStore store, FgOciProgress progress,
+                           FgRegistryAuthPolicy policy) {
     FgIo.delete(imageOf(vmRoot));
     FgImage extracted;
     try {
-      extracted = FgDockerIo.extract(vm.image.source, rootfsOf(vmRoot), store, progress);
+      extracted = FgDockerIo.extract(vm.image.source, rootfsOf(vmRoot), store, progress, policy);
     } catch (RuntimeException e) {
       throw FgVmValid.rebuildFailed(vm, e);
     }
@@ -186,13 +192,18 @@ public class FgVmSvc {
   };
 
   public static int start(FgVm vm, File vmRoot, FgOciStore store, FgOciProgress progress) {
+    return start(vm, vmRoot, store, progress, FgRegistryAuthPolicy.empty());
+  }
+
+  public static int start(FgVm vm, File vmRoot, FgOciStore store, FgOciProgress progress,
+                           FgRegistryAuthPolicy policy) {
     var vmid = vm.tag.id;
     var running = FgProc.pidOf(vmid);
     if (running > 0) {
       return running;
     }
     FgIo.mkDirs(vmRoot);
-    provision(vm, vmRoot, store, progress);
+    provision(vm, vmRoot, store, progress, policy);
     validateWorkingDir(vm, vmRoot);
     return launch(vm, vmRoot, START_OPS);
   }
@@ -221,7 +232,8 @@ public class FgVmSvc {
     }
   }
 
-  private static void provision(FgVm vm, File vmRoot, FgOciStore store, FgOciProgress progress) {
+  private static void provision(FgVm vm, File vmRoot, FgOciStore store, FgOciProgress progress,
+                                FgRegistryAuthPolicy policy) {
     var img = loadImage(vmRoot);
     if (img != null) {
       vm.image = img;
@@ -232,7 +244,7 @@ public class FgVmSvc {
     try {
       img = loadImage(vmRoot);
       if (img == null) {
-        build(vm, vmRoot, store, progress);
+        build(vm, vmRoot, store, progress, policy);
       } else {
         vm.image = img;
       }

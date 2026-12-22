@@ -2,7 +2,10 @@ package io.vacco.ff;
 
 import io.vacco.ff.oci.FgDockerIo;
 import io.vacco.ff.oci.FgImage;
+import io.vacco.ff.oci.FgImageRef;
+import io.vacco.ff.oci.FgOciProgress;
 import io.vacco.ff.oci.FgOciStore;
+import io.vacco.ff.oci.FgRegistryAuthPolicy;
 import j8spec.annotation.DefinedOrder;
 import j8spec.junit.J8SpecRunner;
 import org.junit.runner.RunWith;
@@ -49,12 +52,15 @@ public class FgImageExpandTest {
   static {
     it("expands every image in the problematic catalog", () -> {
       var store = new FgOciStore(new File(FgTest.WORK, "oci"), new File(FgTest.WORK, "oci"));
+      var policy = FgRegistryAuthPolicy.of(
+        PROBLEMATIC_IMAGES.stream().map(ref -> FgImageRef.parse(ref).registryKey).distinct().toList()
+      );
       for (var ref : PROBLEMATIC_IMAGES) {
         var rootfs = FgTest.freshDir("expand-" + safeName(ref));
         FgImage image;
         String[] entries;
         try {
-          image = FgDockerIo.extract(ref, rootfs, store);
+          image = FgDockerIo.extract(ref, rootfs, store, FgOciProgress.NOOP, policy);
           entries = rootfs.list();
         } catch (Throwable t) {
           throw new AssertionError("[" + ref + "] expansion failed: " + t, t);

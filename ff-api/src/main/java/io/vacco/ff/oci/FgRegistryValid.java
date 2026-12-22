@@ -5,7 +5,6 @@ import java.io.IOException;
 import java.net.URI;
 import java.net.http.HttpTimeoutException;
 import java.time.Duration;
-import java.util.Arrays;
 
 import static java.lang.String.format;
 
@@ -23,6 +22,82 @@ public final class FgRegistryValid {
 
   public static IllegalStateException invalidOrigin(URI uri) {
     return new IllegalStateException(format("URL is missing scheme or host: [%s]", uri));
+  }
+
+  public static FgDockerIo.FgHttpException tokenAuthNotAllowed(URI current, String registryKey) {
+    return new FgDockerIo.FgHttpException(401, format(
+      "Unauthorized request for [%s]. Check token and registry permissions. "
+        + "Anonymous Bearer token auth is not enabled for registry [%s]; add --token-registries=%s.",
+      current, registryKey, registryKey
+    ));
+  }
+
+  public static FgDockerIo.FgHttpException unauthorizedAfterToken(URI current) {
+    return new FgDockerIo.FgHttpException(401, format(
+      "Unauthorized request for [%s] after Bearer token authentication. Check token and registry permissions.", current
+    ));
+  }
+
+  public static IllegalStateException unsupportedAuthScheme(URI source, String scheme) {
+    return new IllegalStateException(format(
+      "Registry [%s] requires unsupported authentication scheme [%s]; anonymous Bearer auth only",
+      source, scheme
+    ));
+  }
+
+  public static IllegalStateException malformedAuthChallenge(URI source, String reason) {
+    return new IllegalStateException(format(
+      "Malformed Bearer authentication challenge from [%s]: %s", source, reason
+    ));
+  }
+
+  public static IllegalStateException invalidRealm(URI registryUri, String realm, IllegalArgumentException cause) {
+    return new IllegalStateException(format(
+      "Invalid Bearer token realm [%s] for registry [%s]", realm, registryUri
+    ), cause);
+  }
+
+  public static IllegalStateException unsupportedRealmScheme(URI registryUri, URI realm, String scheme) {
+    return new IllegalStateException(format(
+      "Unsupported Bearer token realm scheme [%s] for registry [%s]", scheme, registryUri
+    ));
+  }
+
+  public static IllegalStateException insecureRealm(URI registryUri, URI realm) {
+    return new IllegalStateException(format(
+      "Refusing HTTPS to HTTP Bearer token realm from [%s] to [%s]", registryUri, realm
+    ));
+  }
+
+  public static IllegalStateException realmUserInfo(URI registryUri, URI realm) {
+    return new IllegalStateException(format(
+      "Bearer token realm [%s] for registry [%s] must not include userinfo", realm, registryUri
+    ));
+  }
+
+  public static IllegalStateException realmFragment(URI registryUri, URI realm) {
+    return new IllegalStateException(format(
+      "Bearer token realm [%s] for registry [%s] must not include a fragment", realm, registryUri
+    ));
+  }
+
+  public static IllegalStateException realmMissingHost(URI registryUri, URI realm) {
+    return new IllegalStateException(format(
+      "Bearer token realm [%s] for registry [%s] has no host", realm, registryUri
+    ));
+  }
+
+  public static IllegalStateException realmHostNotAllowed(URI registryUri, URI realm, String registryKey) {
+    return new IllegalStateException(format(
+      "Bearer token realm host [%s] is not allowed for registry [%s] (configured as [%s])",
+      realm.getHost(), registryUri, registryKey
+    ));
+  }
+
+  public static FgDockerIo.FgHttpException authTokenEndpointRejected(URI tokenUrl, int status) {
+    return new FgDockerIo.FgHttpException(status, format(
+      "Registry token endpoint returned HTTP %d for [%s]", status, tokenUrl
+    ));
   }
 
   public static IllegalStateException invalidRedirectLocation(
@@ -116,12 +191,8 @@ public final class FgRegistryValid {
     return new IllegalStateException(format("Auth token response from [%s] is missing a valid token", baseUrl));
   }
 
-  public static IllegalStateException authTokenRequestFailed(
-    String registryTld, String[] args, IOException cause
-  ) {
-    return new IllegalStateException(
-      format("Unable to request auth token: [%s, %s]", registryTld, Arrays.toString(args)), cause
-    );
+  public static IllegalStateException authTokenRequestFailed(URI tokenUrl, IOException cause) {
+    return new IllegalStateException(format("Unable to request auth token from [%s]", tokenUrl), cause);
   }
 
   public static IllegalStateException configLoadFailed(String configUrl, IOException cause) {

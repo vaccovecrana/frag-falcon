@@ -1,26 +1,21 @@
 package io.vacco.ff.oci;
 
 import com.google.gson.JsonParser;
-import com.sun.net.httpserver.HttpExchange;
-import com.sun.net.httpserver.HttpHandler;
-import com.sun.net.httpserver.HttpServer;
 import j8spec.annotation.DefinedOrder;
 import j8spec.junit.J8SpecRunner;
 import org.junit.runner.RunWith;
 
 import java.io.IOException;
-import java.io.InputStream;
 import java.net.InetAddress;
-import java.net.InetSocketAddress;
 import java.net.ServerSocket;
 import java.net.URI;
-import java.net.http.HttpClient;
-import java.net.http.HttpResponse;
-import java.nio.charset.StandardCharsets;
 import java.time.Duration;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicReference;
+
+import static io.vacco.ff.oci.FgHttpTestSupport.FgServer;
+import static io.vacco.ff.oci.FgHttpTestSupport.respond;
+import static io.vacco.ff.oci.FgHttpTestSupport.responseBody;
+import static io.vacco.ff.oci.FgHttpTestSupport.testClient;
 
 import static j8spec.J8Spec.it;
 import static org.junit.Assert.*;
@@ -31,64 +26,6 @@ public class FgDockerIoHardeningTest {
 
   private static final String DIGEST_A = "sha256:" + "a".repeat(64);
   private static final String DIGEST_B = "sha256:" + "b".repeat(64);
-
-  private record FgServer(HttpServer server, ExecutorService executor) implements AutoCloseable {
-    static FgServer start(HttpHandler handler) throws IOException {
-      var server = HttpServer.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0);
-      var executor = Executors.newCachedThreadPool(r -> {
-        var t = new Thread(r, "fg-http-test");
-        t.setDaemon(true);
-        return t;
-      });
-      server.createContext("/", handler);
-      server.setExecutor(executor);
-      server.start();
-      return new FgServer(server, executor);
-    }
-
-    String base() {
-      return "http://127.0.0.1:" + server.getAddress().getPort();
-    }
-
-    URI uri(String path) {
-      return URI.create(base() + path);
-    }
-
-    @Override
-    public void close() {
-      server.stop(0);
-      executor.shutdownNow();
-    }
-  }
-
-  private static HttpClient testClient() {
-    return HttpClient.newBuilder()
-      .connectTimeout(Duration.ofSeconds(2))
-      .followRedirects(HttpClient.Redirect.NEVER)
-      .build();
-  }
-
-  private static String responseBody(HttpResponse<InputStream> response) throws IOException {
-    try (var body = response.body()) {
-      return new String(body.readAllBytes(), StandardCharsets.UTF_8);
-    }
-  }
-
-  private static void respond(HttpExchange exchange, int status, String location, String body) throws IOException {
-    if (location != null) {
-      exchange.getResponseHeaders().add("Location", location);
-    }
-    byte[] data = body == null ? new byte[0] : body.getBytes(StandardCharsets.UTF_8);
-    if (data.length == 0) {
-      exchange.sendResponseHeaders(status, -1);
-    } else {
-      exchange.sendResponseHeaders(status, data.length);
-      try (var out = exchange.getResponseBody()) {
-        out.write(data);
-      }
-    }
-    exchange.close();
-  }
 
   static {
     it("retains Authorization and Accept on same-origin redirects", () -> {

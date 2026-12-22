@@ -1,6 +1,7 @@
 package io.vacco.ff;
 
 import io.vacco.ff.oci.FgDockerIo;
+import io.vacco.ff.oci.FgOciProgress;
 import io.vacco.ff.oci.FgOciStore;
 import j8spec.annotation.DefinedOrder;
 import j8spec.junit.J8SpecRunner;
@@ -24,7 +25,7 @@ public class FgOciCachedRecoveryTest {
     it("recovers from truncated and corrupted cached layer blobs", () -> {
       var store = new FgOciStore(FgTest.freshDir("oci-recovery-cache"), FgTest.freshDir("oci-recovery-work"));
       var rootA = FgTest.freshDir("oci-recovery-a");
-      FgDockerIo.extract(IMAGE, rootA, store);
+      FgDockerIo.extract(IMAGE, rootA, store, FgOciProgress.NOOP, FgTest.registryAuthPolicy("docker.io"));
 
       var blobs = store.blobsDir().listFiles(File::isFile);
       assertNotNull(blobs);
@@ -39,7 +40,7 @@ public class FgOciCachedRecoveryTest {
 
       Files.write(blob.toPath(), Arrays.copyOf(original, originalSize / 2));
       var rootB = FgTest.freshDir("oci-recovery-b");
-      FgDockerIo.extract(IMAGE, rootB, store);
+      FgDockerIo.extract(IMAGE, rootB, store, FgOciProgress.NOOP, FgTest.registryAuthPolicy("docker.io"));
       assertTrue("expected extracted content after truncated blob recovery",
         new File(rootB, "bin").exists() || new File(rootB, "usr").exists());
       assertEquals(originalSize, blob.length());
@@ -49,7 +50,7 @@ public class FgOciCachedRecoveryTest {
       corrupted[0] ^= 0x01;
       Files.write(blob.toPath(), corrupted);
       var rootC = FgTest.freshDir("oci-recovery-c");
-      FgDockerIo.extract(IMAGE, rootC, store);
+      FgDockerIo.extract(IMAGE, rootC, store, FgOciProgress.NOOP, FgTest.registryAuthPolicy("docker.io"));
       assertTrue("expected extracted content after corrupted blob recovery",
         new File(rootC, "bin").exists() || new File(rootC, "usr").exists());
       assertEquals(originalSize, blob.length());

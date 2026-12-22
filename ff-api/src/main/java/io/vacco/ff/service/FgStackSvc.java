@@ -7,6 +7,7 @@ import io.vacco.ff.oci.FgEnvVar;
 import io.vacco.ff.oci.FgImage;
 import io.vacco.ff.oci.FgOciProgress;
 import io.vacco.ff.oci.FgOciStore;
+import io.vacco.ff.oci.FgRegistryAuthPolicy;
 import io.vacco.ff.schema.*;
 import io.vacco.ff.util.FgIo;
 import org.slf4j.Logger;
@@ -45,6 +46,7 @@ public final class FgStackSvc implements AutoCloseable {
   private final File vmDir;
   private final Gson gson;
   private final FgOciStore store;
+  private final FgRegistryAuthPolicy registryAuthPolicy;
   private final ExecutorService ops = Executors.newCachedThreadPool(r ->
     new Thread(r, "ff-stack-op"));
   private final Map<String, Mon> monitored = new ConcurrentHashMap<>();
@@ -61,8 +63,13 @@ public final class FgStackSvc implements AutoCloseable {
     new Thread(r, "ff-supervisor"));
 
   public FgStackSvc(File vmDir, File ociDir, Gson gson) {
+    this(vmDir, ociDir, gson, FgRegistryAuthPolicy.empty());
+  }
+
+  public FgStackSvc(File vmDir, File ociDir, Gson gson, FgRegistryAuthPolicy registryAuthPolicy) {
     this.vmDir = vmDir;
     this.gson = gson;
+    this.registryAuthPolicy = Objects.requireNonNull(registryAuthPolicy, "registryAuthPolicy");
     this.store = new FgOciStore(ociDir, new File(vmDir, "oci-tmp"));
     FgIo.mkDirs(vmDir);
     store.sweepTmp();
@@ -230,7 +237,7 @@ public final class FgStackSvc implements AutoCloseable {
               mon.vm = vm;
               mon.dir = dir;
               monitored.put(k, mon);
-              FgVmSvc.start(vm, dir, store, progressListener(id, service));
+              FgVmSvc.start(vm, dir, store, progressListener(id, service), registryAuthPolicy);
               live.remove(k);
             } catch (Exception e) {
               // A failed start (bad image, missing bridge, launch error) is not a
@@ -519,7 +526,7 @@ public final class FgStackSvc implements AutoCloseable {
       mon.lastStart = now;
       try {
         log.info("restart: {}/{} (policy={})", mon.stackId, mon.service, mon.policy);
-        FgVmSvc.start(mon.vm, mon.dir, store, FgOciProgress.NOOP);
+        FgVmSvc.start(mon.vm, mon.dir, store, FgOciProgress.NOOP, registryAuthPolicy);
       } catch (Exception e) {
         log.error("restart error: {}/{} {}", mon.stackId, mon.service, mon.policy, e);
       } finally {

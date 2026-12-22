@@ -93,7 +93,8 @@ sudo systemctl enable --now flc
 ```
 
 Defaults: user `flc`, `--vm-dir=/var/lib/flc/vm`, `--oci-dir=/var/lib/flc/oci`,
-`--install-dir=/opt/flc`, `--api-host=127.0.0.1`, `--api-port=7070`.
+`--install-dir=/opt/flc`, `--api-host=127.0.0.1`, `--api-port=7070`,
+`--token-registries=docker.io,ghcr.io`.
 
 The installer writes `/etc/systemd/system/flc.service` with the values you chose,
 grants `fg_vmm` `CAP_NET_ADMIN` via `AmbientCapabilities`, and sets
@@ -107,6 +108,20 @@ sudo bash /tmp/ff-setup.sh --yes \
   --user flc --vm-dir /var/lib/flc/vm --oci-dir /var/lib/flc/oci \
   --api-host 127.0.0.1 --api-port 7070
 ```
+
+To allow anonymous Bearer pull tokens from additional OCI registries, pass
+`--token-registries` to the installer. It adds entries to the default
+`docker.io,ghcr.io` list (and on upgrade keeps the existing unit's list and adds
+any new entries):
+
+```bash
+sudo bash /tmp/ff-setup.sh --yes --token-registries codefloe.com
+```
+
+You can also edit `--token-registries=...` directly in the generated unit, for
+example `--token-registries=docker.io,ghcr.io,codefloe.com`. The Java `flc`
+default is no token registries unless supplied at startup; `deploy/flc.service`
+lists `docker.io,ghcr.io` explicitly for reference.
 
 Re-running the script upgrades in place: it reuses the user/dirs/API settings
 from the installed unit, stops a running `flc`, stages the release on the install
@@ -188,6 +203,9 @@ for the user-namespace and `fg_usermap` implementation details.
 --api-port=PORT      API port (default 7070)
 --log-format=FORMAT  text|json (default text)
 --log-level=LEVEL    error|warning|info|debug|trace (default info)
+--token-registries=LIST
+                     registries allowed to request anonymous Bearer tokens
+                     (comma-separated, repeatable; default none)
 ```
 
 For the full packaging and hardening rationale, see

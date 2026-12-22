@@ -19,6 +19,10 @@
 #   --install-dir PATH   binaries location           (default /opt/flc)
 #   --api-host HOST      API bind address            (default 127.0.0.1)
 #   --api-port PORT      API port                    (default 7070)
+#   --token-registries LIST
+#                        registries allowed to request anonymous Bearer tokens;
+#                        adds to the default docker.io,ghcr.io list (on upgrade
+#                        the existing unit value is kept and new entries added)
 #   --version TAG        install a specific release tag instead of latest
 #   --url URL            use an explicit tarball URL (http(s):// or file://)
 #   --sha256 HEX         expected SHA-256 of the tarball (optional for GitHub
@@ -45,6 +49,8 @@ vm_dir="/var/lib/flc/vm"
 oci_dir="/var/lib/flc/oci"
 api_host="127.0.0.1"
 api_port="7070"
+token_registries="docker.io,ghcr.io"
+token_registry_additions=""
 version=""
 url=""
 sha256=""
@@ -136,6 +142,42 @@ valid_api_port() {
   [ "$n" -ge 1 ] && [ "$n" -le 65535 ]
 }
 
+validate_registry_list() {
+  local label="$1" value="$2" item rest
+  [ -n "$value" ] || return 0
+  rest="$value"
+  while :; do
+    item="${rest%%,*}"
+    [ -n "$item" ] || die "$label contains an empty registry"
+    if ! [[ "$item" =~ ^[][A-Za-z0-9._:-]+$ ]]; then
+      die "invalid registry in $label: $item"
+    fi
+    [ "$item" = "$rest" ] && break
+    rest="${rest#*,}"
+  done
+}
+
+merge_registry_lists() {
+  local IFS=',' out=() list item existing found
+  for list in "$@"; do
+    [ -n "$list" ] || continue
+    for item in $list; do
+      item="${item,,}"
+      found=0
+      for existing in "${out[@]}"; do
+        if [ "$existing" = "$item" ]; then
+          found=1
+          break
+        fi
+      done
+      if [ "$found" = 0 ]; then
+        out+=("$item")
+      fi
+    done
+  done
+  printf '%s' "${out[*]}"
+}
+
 validate_config() {
   validate_username "$user"
   validate_path "install-dir" "$install_dir"
@@ -145,6 +187,7 @@ validate_config() {
   [[ "$api_host" =~ ^[A-Za-z0-9._:-]+$ ]] || die "invalid api-host: $api_host"
   valid_api_port "$api_port" || die "api-port must be an integer in 1..65535: $api_port"
   api_port="$((10#$api_port))"
+  validate_registry_list "token-registries" "$token_registries"
   if [ -n "$sha256" ]; then
     explicit_sha256="$(normalize_sha256 "$sha256")" || die "invalid --sha256 value: $sha256"
   fi
@@ -217,12 +260,15 @@ systemd_unquote_value() {
 }
 
 write_unit() {
-  local install_q vm_q oci_q host_q exe_q
+  local install_q vm_q oci_q host_q exe_q token_q=""
   install_q="$(systemd_escape "$install_dir" 0)"
   vm_q="$(systemd_quote_arg "--vm-dir=$vm_dir")"
   oci_q="$(systemd_quote_arg "--oci-dir=$oci_dir")"
   host_q="$(systemd_quote_arg "--api-host=$api_host")"
   exe_q="$(systemd_quote_arg "$install_dir/flc")"
+  if [ -n "$token_registries" ]; then
+    token_q="$(systemd_quote_arg "--token-registries=$token_registries")"
+  fi
   cat > "$target_unit" <<EOF
 [Unit]
 Description=frag-falcon libkrun microVM hypervisor
@@ -234,7 +280,7 @@ Type=simple
 User=$user
 Group=$user
 WorkingDirectory=$install_q
-ExecStart=$exe_q $vm_q $oci_q $host_q $(systemd_quote_arg "--api-port=$api_port")
+ExecStart=$exe_q $vm_q $oci_q $host_q $(systemd_quote_arg "--api-port=$api_port")${token_q:+ $token_q}
 AmbientCapabilities=CAP_NET_ADMIN
 CapabilityBoundingSet=CAP_NET_ADMIN CAP_SETUID CAP_SETGID
 Restart=on-failure
@@ -480,6 +526,13 @@ parse_args() {
       --install-dir) [ $# -ge 2 ] || die "option --install-dir requires a value"; install_dir="$2"; set_install_dir=1; shift 2 ;;
       --api-host) [ $# -ge 2 ] || die "option --api-host requires a value"; api_host="$2"; set_api_host=1; shift 2 ;;
       --api-port) [ $# -ge 2 ] || die "option --api-port requires a value"; api_port="$2"; set_api_port=1; shift 2 ;;
+      --token-registries)
+        [ $# -ge 2 ] || die "option --token-registries requires a value"
+        if [ -n "$2" ]; then
+          token_registry_additions="${token_registry_additions:+$token_registry_additions,}$2"
+        fi
+        shift 2
+        ;;
       --version) [ $# -ge 2 ] || die "option --version requires a value"; version="$2"; shift 2 ;;
       --url) [ $# -ge 2 ] || die "option --url requires a value"; url="$2"; shift 2 ;;
       --sha256) [ $# -ge 2 ] || die "option --sha256 requires a value"; sha256="$2"; shift 2 ;;
@@ -522,6 +575,9 @@ main() {
     existing_oci="$(unit_exec_option "$existing_exec" oci-dir || true)"
     existing_host="$(unit_exec_option "$existing_exec" api-host || true)"
     existing_port="$(unit_exec_option "$existing_exec" api-port || true)"
+    if existing_token="$(unit_exec_option "$existing_exec" token-registries 2>/dev/null)"; then
+      token_registries="$existing_token"
+    fi
     [ "$set_user" = 1 ] || user="${existing_user:-$user}"
     [ "$set_vm_dir" = 1 ] || vm_dir="${existing_vm:-$vm_dir}"
     [ "$set_oci_dir" = 1 ] || oci_dir="${existing_oci:-$oci_dir}"
@@ -529,6 +585,10 @@ main() {
     [ "$set_api_host" = 1 ] || api_host="${existing_host:-$api_host}"
     [ "$set_api_port" = 1 ] || api_port="${existing_port:-$api_port}"
   fi
+
+  validate_registry_list "token-registries" "$token_registries"
+  validate_registry_list "token-registries" "$token_registry_additions"
+  token_registries="$(merge_registry_lists "$token_registries" "$token_registry_additions")"
 
   # --- interactive prompts (read from the tty, so `curl | bash` still works) ---
   prompt() {
@@ -672,6 +732,7 @@ Setup complete.
   vm-dir       : $vm_dir
   oci-dir      : $oci_dir
   api          : $api_host:$api_port
+  token-regs   : $token_registries
   unit         : $target_unit
 
 Next steps (run as root):

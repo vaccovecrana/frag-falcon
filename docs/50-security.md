@@ -53,7 +53,12 @@ VPN.
   non-2xx HTTP responses. The registry HTTP client has bounded connect/request
   timeouts and redirect hops, strips `Authorization` on cross-origin redirects,
   rejects protocol downgrades, and validates manifest/index/config JSON
-  structure with actionable errors before dereferencing fields.
+  structure with actionable errors before dereferencing fields. Anonymous Bearer
+  token requests are opt-in per registry via `--token-registries`; challenge
+  realms must use HTTPS (no downgrade), must not include userinfo or fragments,
+  and their host must match or be a subdomain of the allowlisted registry host
+  (including on token-endpoint redirects). Tokens stay in memory per extraction
+  and are never logged.
 - **Writable but ephemeral rootfs.** The extracted rootfs is writable, so a guest
   can modify its own filesystem — but it is *eventually ephemeral*: deleting and
   re-provisioning a service discards it.

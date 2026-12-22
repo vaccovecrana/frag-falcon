@@ -188,6 +188,8 @@ reset_vars() {
   oci_dir="/var/lib/flc/oci"
   api_host="127.0.0.1"
   api_port="7070"
+  token_registries="docker.io,ghcr.io"
+  token_registry_additions=""
   version=""
   url=""
   sha256=""
@@ -424,6 +426,52 @@ assert_contains "$(cat "$tmp/unit-new")" 'WorkingDirectory=/opt/flc/a%%b' "Worki
 assert_contains "$(cat "$tmp/unit-new")" 'ExecStart="/opt/flc/a%%b/flc"' "ExecStart executable not quoted/escaped"
 assert_contains "$(cat "$tmp/unit-new")" '"--vm-dir=/var/lib/flc/vm"' "ExecStart vm-dir not quoted"
 assert_contains "$(cat "$tmp/unit-new")" '"--api-port=7070"' "ExecStart api-port not quoted"
+assert_contains "$(cat "$tmp/unit-new")" '"--token-registries=docker.io,ghcr.io"' "ExecStart default token-registries missing"
+
+(
+  reset_vars
+  target_unit="$tmp/unit-token-custom.service"
+  token_registries="$(merge_registry_lists "$token_registries" "codefloe.com,ghcr.io,CODEFLOE.COM")"
+  assert_eq "docker.io,ghcr.io,codefloe.com" "$token_registries" "token registry merge/dedupe failed"
+  write_unit
+  cat "$target_unit" > "$tmp/unit-token-custom"
+)
+assert_contains "$(cat "$tmp/unit-token-custom")" '"--token-registries=docker.io,ghcr.io,codefloe.com"' "custom token-registries not quoted"
+custom_exec="$(sed -n 's/^ExecStart=//p' "$tmp/unit-token-custom" | head -1)"
+assert_eq "docker.io,ghcr.io,codefloe.com" "$(unit_exec_option "$custom_exec" token-registries)" "custom token-registries parse failed"
+
+(
+  reset_vars
+  token_registries=""
+  target_unit="$tmp/unit-token-empty.service"
+  write_unit
+  cat "$target_unit" > "$tmp/unit-token-empty"
+)
+assert_not_contains "$(cat "$tmp/unit-token-empty")" "--token-registries" "empty token-registries should omit flag"
+
+(
+  reset_vars
+  parse_args --token-registries codefloe.com --token-registries=registry.example.com:5000 --yes
+  assert_eq "codefloe.com,registry.example.com:5000" "$token_registry_additions" "parse_args token-registries failed"
+  assert_eq 1 "$assume_yes" "parse_args --yes failed"
+)
+
+(
+  reset_vars
+  token_registries="docker.io,ghcr.io"
+  token_registry_additions="codefloe.com"
+  token_registries="$(merge_registry_lists "$token_registries" "$token_registry_additions")"
+  validate_config
+)
+for bad in "bad host" "docker.io,,ghcr.io" $'docker.io\nExecStart=/bin/true'; do
+  if (
+    reset_vars
+    token_registries="$bad"
+    validate_config
+  ) > "$tmp/out-bad-registry" 2>&1; then
+    fail "validate_config accepted bad token-registries: $bad"
+  fi
+done
 
 cat > "$tmp/unit-old" <<'EOF'
 [Service]

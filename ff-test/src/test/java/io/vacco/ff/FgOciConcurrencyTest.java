@@ -1,6 +1,7 @@
 package io.vacco.ff;
 
 import io.vacco.ff.oci.FgDockerIo;
+import io.vacco.ff.oci.FgOciProgress;
 import io.vacco.ff.oci.FgOciStore;
 import j8spec.annotation.DefinedOrder;
 import j8spec.junit.J8SpecRunner;
@@ -47,7 +48,7 @@ public class FgOciConcurrencyTest {
           futures.add(pool.submit(() -> {
             try {
               start.await(10, TimeUnit.SECONDS);
-              FgDockerIo.extract(IMAGE, root, store);
+              FgDockerIo.extract(IMAGE, root, store, FgOciProgress.NOOP, FgTest.registryAuthPolicy("docker.io"));
             } catch (Throwable t) {
               synchronized (failures) {
                 failures.add(t);
