@@ -19,6 +19,24 @@ public class FgTap {
 
   private static final long COMMAND_TIMEOUT_MS = 5000;
 
+  public static IllegalStateException commandTimedOut(List<String> args, long timeoutMs) {
+    return new IllegalStateException(
+      "tap command " + args + " timed out after " + timeoutMs + " ms"
+    );
+  }
+
+  public static IllegalStateException commandFailed(List<String> args, int code, String out) {
+    return new IllegalStateException("tap command " + args + " failed (" + code + "):\n" + out);
+  }
+
+  public static IllegalStateException commandInterrupted(List<String> args, InterruptedException cause) {
+    return new IllegalStateException("Interrupted while running tap command " + args, cause);
+  }
+
+  public static IllegalStateException commandStartFailed(List<String> args, IOException cause) {
+    return new IllegalStateException("Unable to run tap command " + args, cause);
+  }
+
   public static void up(String tapName, String bridge) {
     var args = new ArrayList<String>();
     args.add("--tap-up");
@@ -50,23 +68,21 @@ public class FgTap {
       p = pb.start();
       if (!p.waitFor(COMMAND_TIMEOUT_MS, TimeUnit.MILLISECONDS)) {
         p.destroyForcibly();
-        throw new IllegalStateException(
-          "tap command " + args + " timed out after " + COMMAND_TIMEOUT_MS + " ms"
-        );
+        throw commandTimedOut(args, COMMAND_TIMEOUT_MS);
       }
       int code = p.exitValue();
       var out = new String(p.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
       if (code != 0) {
-        throw new IllegalStateException("tap command " + args + " failed (" + code + "):\n" + out);
+        throw commandFailed(args, code, out);
       }
     } catch (InterruptedException e) {
       if (p != null) {
         p.destroyForcibly();
       }
       Thread.currentThread().interrupt();
-      throw new IllegalStateException("Interrupted while running tap command " + args, e);
+      throw commandInterrupted(args, e);
     } catch (IOException e) {
-      throw new IllegalStateException("Unable to run tap command " + args, e);
+      throw commandStartFailed(args, e);
     }
   }
 }
