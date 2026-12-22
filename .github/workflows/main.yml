@@ -2,15 +2,21 @@ name: Native Build
 on:
   release:
     types: [ created ]
+permissions:
+  contents: write
+env:
+  GRADLE_IMAGE: gradle:jdk25-graal@sha256:0ff6ad2e599c023b0bfc3b2f9f565ef269bcbbbf2ab3bf2f9949b0f3894cf4d1
 jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Display release tag
-        run: echo ${{ github.event.release.tag_name }}
+        env:
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+        run: echo "$RELEASE_TAG"
       - name: Pull Docker Image
-        run: docker pull gradle:jdk25-graal
+        run: docker pull "$GRADLE_IMAGE"
       - name: Gradle Build
         run: |
           docker run --rm \
@@ -19,15 +25,48 @@ jobs:
             -e PLUGIN_ORGCONFIG=https://raw.githubusercontent.com/vaccovecrana/org-config/refs/heads/main/vacco-oss-java-25.json \
             -v ${{ github.workspace }}:/workspace \
             -w /workspace \
-            gradle:jdk25-graal \
+            "$GRADLE_IMAGE" \
             gradle clean distNativeTar
-      - name: Stage stable-named artifact
-        run: cp ff-app/build/distributions/frag-falcon-*.tar.gz /tmp/frag-falcon.tar.gz
-      - name: Upload stable-named asset
-        uses: svenstaro/upload-release-action@v2
-        with:
-          repo_token: ${{ secrets.GITHUB_TOKEN }}
-          tag: ${{ github.ref }}
-          file: /tmp/frag-falcon.tar.gz
-          asset_name: frag-falcon.tar.gz
-          overwrite: true
+      - name: Verify versioned artifact
+        env:
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          files=(ff-app/build/distributions/frag-falcon-*.tar.gz)
+          [ "${#files[@]}" -eq 1 ] || {
+            echo "error: expected exactly one release tarball, found ${#files[@]}" >&2
+            exit 1
+          }
+          asset="frag-falcon-${RELEASE_TAG}.tar.gz"
+          base="$(basename "${files[0]}")"
+          [ "$base" = "$asset" ] || {
+            echo "error: built artifact $base does not match release tag $RELEASE_TAG (expected $asset)" >&2
+            exit 1
+          }
+      - name: Generate checksum
+        env:
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+        run: |
+          set -euo pipefail
+          cd ff-app/build/distributions
+          sha256sum "frag-falcon-${RELEASE_TAG}.tar.gz" > "frag-falcon-${RELEASE_TAG}.tar.gz.sha256"
+      - name: Upload immutable release assets
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+        run: |
+          set -euo pipefail
+          asset="frag-falcon-${RELEASE_TAG}.tar.gz"
+          checksum="${asset}.sha256"
+          existing="$(gh release view "$RELEASE_TAG" --json assets --jq '.assets[].name')"
+          for name in "$asset" "$checksum"; do
+            if printf '%s\n' "$existing" | grep -Fxq "$name"; then
+              echo "error: release asset already exists: $name (release assets are immutable)" >&2
+              exit 1
+            fi
+          done
+          gh release upload "$RELEASE_TAG" \
+            "ff-app/build/distributions/${asset}" \
+            "ff-app/build/distributions/${checksum}"
