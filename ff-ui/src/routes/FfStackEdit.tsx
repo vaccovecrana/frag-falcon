@@ -21,7 +21,7 @@ type Entry = { key: string, name: string, service: FgService }
 let keySeq = 0
 const nextKey = () => `svc-${++keySeq}`
 
-const toEntries = (services: any): Entry[] => {
+const toEntries = (services: Map<string, FgService> | Record<string, FgService> | undefined): Entry[] => {
   const pairs: [string, FgService][] = services instanceof Map
     ? [...services.entries()]
     : Object.entries(services || {}) as [string, FgService][]
@@ -33,11 +33,11 @@ const toStack = (id: string, bridge: string, entries: Entry[]): FgStack => ({
   bridge: bridge || undefined,
   // ronove's TS types use Map, but the wire format is a plain JSON object
   // (JSON.stringify(new Map()) === "{}"), so send an object and cast.
-  services: Object.fromEntries(entries.map(e => [e.name, e.service])) as any,
+  services: Object.fromEntries(entries.map(e => [e.name, e.service])) as unknown as FgStack["services"],
 })
 
 const yamlOf = (id: string, bridge: string, entries: Entry[]): string => {
-  const obj: any = {}
+  const obj: { id?: string, bridge?: string, services?: Record<string, FgService> } = {}
   if (id) obj.id = id
   if (bridge) obj.bridge = bridge
   obj.services = Object.fromEntries(entries.map(e => [e.name, e.service]))
@@ -113,13 +113,13 @@ const FfStackEdit = (props: RoutableProps & { stackId?: string }) => {
       if (e.key !== key) {
         return e
       }
-      const service: any = {...e.service, ...patch}
+      const service: FgService = {...e.service, ...patch}
       for (const k of Object.keys(service)) {
-        if (service[k] === undefined) {
-          delete service[k]
+        if (service[k as keyof FgService] === undefined) {
+          delete service[k as keyof FgService]
         }
       }
-      return {...e, service: service as FgService}
+      return {...e, service}
     })
     setEntries(es)
     renderYaml(stackId, bridge, es)
@@ -136,18 +136,18 @@ const FfStackEdit = (props: RoutableProps & { stackId?: string }) => {
     setYamlText(text)
     setFormError("")
     try {
-      const obj = parse(text) || {}
+      const obj = (parse(text) || {}) as { id?: string, bridge?: string, services?: Record<string, FgService> }
       setStackId(obj.id || "")
       setBridge(obj.bridge || "")
       const names = Object.keys(obj.services || {})
       setEntries(names.map((name, i) => ({
         key: entries[i]?.key || nextKey(),
         name,
-        service: (obj.services as any)[name] || {},
+        service: obj.services?.[name] || {},
       })))
       setYamlError("")
-    } catch (e: any) {
-      setYamlError(e.message || String(e))
+    } catch (e) {
+      setYamlError(e instanceof Error ? (e.message || String(e)) : String(e))
     }
   }
 
@@ -225,31 +225,33 @@ const FfStackEdit = (props: RoutableProps & { stackId?: string }) => {
 
       <div class="ff-grid-2" style="max-width:720px">
         <div class="ff-field">
-          <label class="ff-form-label">Stack id</label>
+          <label class="ff-form-label" htmlFor="stack-id">Stack id</label>
           <input
+            id="stack-id"
             class="ff-input"
             placeholder="my-stack"
             disabled={!isNew}
             value={stackId}
-            onInput={(e: any) => {
-              setStackId(e.target.value)
-              renderYaml(e.target.value, bridge, entries)
+            onInput={(e) => {
+              setStackId(e.currentTarget.value)
+              renderYaml(e.currentTarget.value, bridge, entries)
             }}
           />
           <div class="ff-form-text ff-muted">Letters, numbers and dash only. Cannot be changed later.</div>
         </div>
         <div class="ff-field">
-          <label class="ff-form-label">Bridge</label>
+          <label class="ff-form-label" htmlFor="stack-bridge">Bridge</label>
           <select
+            id="stack-bridge"
             class="ff-input"
             value={bridge}
-            onChange={(e: any) => {
-              setBridge(e.target.value)
-              renderYaml(stackId, e.target.value, entries)
+            onChange={(e) => {
+              setBridge(e.currentTarget.value)
+              renderYaml(stackId, e.currentTarget.value, entries)
             }}
           >
             <option value="">(none)</option>
-            {bridges.map(b => <option value={b}>{b}</option>)}
+            {bridges.map(b => <option key={b} value={b}>{b}</option>)}
           </select>
           <div class="ff-form-text ff-muted">Linux bridge the stack's VMs attach to.</div>
         </div>
@@ -280,7 +282,7 @@ const FfStackEdit = (props: RoutableProps & { stackId?: string }) => {
             spellcheck={false}
             rows={28}
             value={yamlText}
-            onInput={(e: any) => onYamlEdit(e.target.value)}
+            onInput={(e) => onYamlEdit(e.currentTarget.value)}
           />
         </div>
       </div>

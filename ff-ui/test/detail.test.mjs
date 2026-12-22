@@ -1,6 +1,18 @@
 import {after, before, test} from "node:test"
 import assert from "node:assert/strict"
-import {apiUrl, closeBrowser, deleteStack, exists, goto, openPage, requireUi, seedStack, text,} from "./harness.mjs"
+import {
+  apiUrl,
+  closeBrowser,
+  deleteStack,
+  exists,
+  goto,
+  listStacks,
+  openPage,
+  requireUi,
+  seedStack,
+  text,
+  waitForCondition,
+} from "./harness.mjs"
 
 const ID = "e2e-detail"
 let page
@@ -67,14 +79,20 @@ test("rejects a second concurrent action with 409", async () => {
   assert.deepEqual(codes, [200, 409], `expected one 200 and one 409, got ${codes}`)
   // Restore the stopped state for the following tests (the successful start may
   // be provisioning; stop is idempotent once it is running or settles).
-  await new Promise((r) => setTimeout(r, 5000))
+  await waitForCondition(async () => {
+    const s = (await listStacks()).find(x => x.id === ID)
+    return s && !["provisioning", "starting"].includes(s.state)
+  }, {timeout: 30000, interval: 200, description: "stack to settle after concurrent start"})
   await fetch(apiUrl(`/v1/stack/stop`), {
     method: "POST",
     headers: {"Content-Type": "application/json"},
     body: JSON.stringify({stackId: ID}),
   }).catch(() => {
   })
-  await new Promise((r) => setTimeout(r, 2000))
+  await waitForCondition(async () => {
+    const s = (await listStacks()).find(x => x.id === ID)
+    return s?.state === "stopped"
+  }, {timeout: 30000, interval: 200, description: "stack to stop"})
 })
 
 test("has no Logs button (logs are polled automatically)", async () => {

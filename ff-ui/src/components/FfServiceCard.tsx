@@ -1,3 +1,4 @@
+import {useId} from "preact/hooks"
 import {FgService} from "@ui/rpc"
 import FfArrayInput from "@ui/components/FfArrayInput"
 
@@ -17,13 +18,17 @@ const FfServiceCard = (
     onRemove: () => void, canRemove: boolean,
   },
 ) => {
+  const uid = useId()
+  const fieldId = (field: string) => `${uid}-${field}`
+
   return (
     <div class="ff-panel ff-mb-4">
       <div class="ff-row">
         <input
           class="ff-input ff-service-name"
+          aria-label="Service name"
           value={name}
-          onInput={(e: any) => onRename(e.target.value)}
+          onInput={(e) => onRename(e.currentTarget.value)}
         />
         {canRemove && (
           <button class="ff-btn-danger" onClick={onRemove} aria-label="Remove service">×</button>
@@ -31,16 +36,17 @@ const FfServiceCard = (
       </div>
 
       <div class="ff-field">
-        <label class="ff-form-label">Image</label>
+        <label class="ff-form-label" htmlFor={fieldId("image")}>Image</label>
         <input
+          id={fieldId("image")}
           class="ff-input"
           list="ff-images"
           placeholder="docker.io/library/alpine:latest"
           value={service.image || ""}
-          onInput={(e: any) => onChange({image: e.target.value})}
+          onInput={(e) => onChange({image: e.currentTarget.value})}
         />
         <datalist id="ff-images">
-          {images.map(img => <option value={img}/>)}
+          {images.map(img => <option key={img} value={img}/>)}
         </datalist>
         <div class="ff-form-text ff-muted">
           Include an explicit registry host, e.g. docker.io/library/alpine:latest.
@@ -48,12 +54,13 @@ const FfServiceCard = (
       </div>
 
       <div class="ff-field">
-        <label class="ff-form-label">Working directory</label>
+        <label class="ff-form-label" htmlFor={fieldId("working-dir")}>Working directory</label>
         <input
+          id={fieldId("working-dir")}
           class="ff-input"
           placeholder="/workspace"
           value={service.working_dir || ""}
-          onInput={(e: any) => onChange({working_dir: e.target.value || undefined})}
+          onInput={(e) => onChange({working_dir: e.currentTarget.value || undefined})}
         />
         <div class="ff-form-text ff-muted">
           Must exist in the image or volume mount; blank inherits the image working directory.
@@ -61,35 +68,38 @@ const FfServiceCard = (
       </div>
 
       <div class="ff-field">
-        <label class="ff-form-label">Restart policy</label>
+        <label class="ff-form-label" htmlFor={fieldId("restart")}>Restart policy</label>
         <select
+          id={fieldId("restart")}
           class="ff-input"
           value={service.restart || ""}
-          onChange={(e: any) => onChange({restart: e.target.value || undefined})}
+          onChange={(e) => onChange({restart: e.currentTarget.value || undefined})}
         >
           <option value="">unset (no restart)</option>
-          {RESTART_POLICIES.map(p => <option value={p}>{p}</option>)}
+          {RESTART_POLICIES.map(p => <option key={p} value={p}>{p}</option>)}
         </select>
       </div>
 
       <div class="ff-grid-2">
         <div class="ff-field">
-          <label class="ff-form-label">vCPUs</label>
+          <label class="ff-form-label" htmlFor={fieldId("vcpus")}>vCPUs</label>
           <input
+            id={fieldId("vcpus")}
             class="ff-input" type="number" min={1}
             value={service.resources?.vcpus ?? 1}
-            onInput={(e: any) => onChange({
-              resources: {vcpus: parseInt(e.target.value || "1", 10), ramMib: service.resources?.ramMib ?? 512},
+            onInput={(e) => onChange({
+              resources: {vcpus: Number.parseInt(e.currentTarget.value || "1", 10), ramMib: service.resources?.ramMib ?? 512},
             })}
           />
         </div>
         <div class="ff-field">
-          <label class="ff-form-label">RAM (MiB)</label>
+          <label class="ff-form-label" htmlFor={fieldId("ram")}>RAM (MiB)</label>
           <input
+            id={fieldId("ram")}
             class="ff-input" type="number" min={128} step={128}
             value={service.resources?.ramMib ?? 512}
-            onInput={(e: any) => onChange({
-              resources: {vcpus: service.resources?.vcpus ?? 1, ramMib: parseInt(e.target.value || "512", 10)},
+            onInput={(e) => onChange({
+              resources: {vcpus: service.resources?.vcpus ?? 1, ramMib: Number.parseInt(e.currentTarget.value || "512", 10)},
             })}
           />
         </div>

@@ -83,9 +83,8 @@ const TEMPLATES: Record<string, string> = {
 const interpolate = (template: string, params?: Map<string, string> | Record<string, string>) => {
   if (!params) return template
   const get = (k: string): string | undefined => {
-    // ronove types params as Map, but the wire format is a plain JSON object.
-    if (typeof (params as any).get === "function") {
-      return (params as Map<string, string>).get(k)
+    if (params instanceof Map) {
+      return params.get(k)
     }
     return (params as Record<string, string>)[k]
   }

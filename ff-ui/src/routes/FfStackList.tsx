@@ -1,5 +1,5 @@
 import {useContext, useEffect, useRef, useState} from "preact/hooks"
-import {apiV1StackGet, FgStackStatus} from "@ui/rpc"
+import {apiV1StackGet, FgServiceStatus, FgStackStatus} from "@ui/rpc"
 import {uiStack, uiStackNew} from "@ui/routes"
 import {dedupeError, UiContext} from "@ui/store"
 import {messageOf} from "@ui/api"
@@ -25,8 +25,8 @@ const FfStackList = () => {
     return () => clearInterval(t)
   }, [])
 
-  const servicesOf = (s: FgStackStatus) =>
-    s.services ? Object.values(s.services as any) : []
+  const servicesOf = (s: FgStackStatus): FgServiceStatus[] =>
+    s.services ? Object.values(s.services as unknown as Record<string, FgServiceStatus>) : []
 
   return (
     <section>
@@ -50,9 +50,9 @@ const FfStackList = () => {
         <div class="ff-grid">
           {stacks.map(s => {
             const services = servicesOf(s)
-            const running = services.filter((x: any) => x.state === "running").length
+            const running = services.filter(x => x.state === "running").length
             return (
-              <article class="ff-card">
+              <article key={s.id ?? ""} class="ff-card">
                 <a href={uiStack(s.id)}>
                   <div class="ff-card-body">
                     <div class="ff-row">
@@ -64,7 +64,7 @@ const FfStackList = () => {
                     </div>
                     {s.error && <div class="ff-error ff-card-error">{s.error}</div>}
                     <div class="ff-card-foot">
-                      <small>{services.map((x: any) => x.service).join(", ") || "—"}</small>
+                      <small>{services.map(x => x.service).join(", ") || "—"}</small>
                     </div>
                   </div>
                 </a>

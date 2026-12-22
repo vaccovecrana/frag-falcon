@@ -7,6 +7,7 @@ import {
   apiV1StackLogsPost,
   apiV1StackStartPost,
   apiV1StackStopPost,
+  FgServiceStatus,
   FgStackStatus,
 } from "@ui/rpc"
 import {uiRoot, uiStackEdit} from "@ui/routes"
@@ -14,6 +15,9 @@ import {dedupeError, UiContext, usrError} from "@ui/store"
 import {messageOf, unwrap} from "@ui/api"
 import FfStatus from "@ui/components/FfStatus"
 import FfLogViewer from "@ui/components/FfLogViewer"
+
+const servicesOf = (s: FgStackStatus | undefined): FgServiceStatus[] =>
+  s?.services ? Object.values(s.services as unknown as Record<string, FgServiceStatus>) : []
 
 const FfStackDetail = (props: RoutableProps & { stackId?: string }) => {
   const id = props.stackId!
@@ -27,7 +31,7 @@ const FfStackDetail = (props: RoutableProps & { stackId?: string }) => {
     apiV1StackLogsPost({stackId: id})
       .then(unwrap)
       .then(r => {
-        setLogs(r.logs as any)
+        setLogs(r.logs as unknown as Record<string, string> | undefined)
         pollError.current(null)
       })
       .catch(e => pollError.current(messageOf(e)))
@@ -40,8 +44,8 @@ const FfStackDetail = (props: RoutableProps & { stackId?: string }) => {
           const st = r.stacks?.find(s => s.id === id)
           setStatus(st)
           pollError.current(null)
-          const services = st?.services ? Object.values(st.services as any) : []
-          const anyRunning = services.some((s: any) => s.state === "running")
+          const services = servicesOf(st)
+          const anyRunning = services.some(s => s.state === "running")
           // Poll logs while running, plus one final fetch when it stops.
           if (anyRunning || lastRunning) {
             fetchLogs()
@@ -55,18 +59,18 @@ const FfStackDetail = (props: RoutableProps & { stackId?: string }) => {
     return () => clearInterval(t)
   }, [id])
 
-  const services = status?.services ? Object.values(status.services as any) : []
-  const running = services.filter((s: any) => s.state === "running").length
-  const provisioning = services.some((s: any) => s.state === "provisioning" || s.state === "starting")
+  const services = servicesOf(status)
+  const running = services.filter(s => s.state === "running").length
+  const provisioning = services.some(s => s.state === "provisioning" || s.state === "starting")
   const invalid = status?.state === "failed" || !!status?.error
   const canStart = !invalid && !processing && !provisioning && running === 0
   const canStop = !invalid && !processing && !provisioning && running > 0
   const canUpdate = !invalid && !processing && !provisioning && services.length > 0
-    && services.every((s: any) => s.state !== "running")
+    && services.every(s => s.state !== "running")
   const idle = !processing && !provisioning
   const invalidTitle = invalid ? "The stack definition is invalid" : ""
 
-  const run = (fn: () => Promise<any>) => {
+  const run = (fn: () => Promise<unknown>) => {
     setProcessing(true)
     fn().catch(e => usrError(messageOf(e), dispatch)).finally(() => setProcessing(false))
   }
@@ -118,24 +122,24 @@ const FfStackDetail = (props: RoutableProps & { stackId?: string }) => {
         <div class="ff-empty">No services.</div>
       ) : (
         <div class="ff-panel-grid ff-mb-4">
-          {services.map((s: any) => (
+          {services.map(s => (
             <div class="ff-panel" key={s.service}>
               <div class="ff-row">
                 <div class="ff-card-title">{s.service}</div>
                 <FfStatus status={s.state}/>
               </div>
               <div class="ff-card-meta">
-                id <code>{s.id}</code>{s.pid > 0 ? <> · pid <code>{s.pid}</code></> : null}
+                id <code>{s.id}</code>{(s.pid ?? 0) > 0 ? <> · pid <code>{s.pid}</code></> : null}
               </div>
-              {s.provision && s.provision.layersTotal > 0 && s.state === "provisioning" && (
+              {(s.provision?.layersTotal ?? 0) > 0 && s.state === "provisioning" && (
                 <div class="ff-mt8">
                   <div class="ff-progress">
                     <div
-                      style={{width: `${Math.round(100 * s.provision.layersDone / s.provision.layersTotal)}%`}}/>
+                      style={{width: `${Math.round(100 * (s.provision?.layersDone ?? 0) / (s.provision?.layersTotal ?? 0))}%`}}/>
                   </div>
                   <small class="ff-muted">
-                    Layer {s.provision.layersDone}/{s.provision.layersTotal}
-                    {s.provision.bytesTotal > 0 ? ` · ${Math.round(100 * s.provision.bytesDone / s.provision.bytesTotal)}%` : ""}
+                    Layer {s.provision?.layersDone}/{s.provision?.layersTotal}
+                    {(s.provision?.bytesTotal ?? 0) > 0 ? ` · ${Math.round(100 * (s.provision?.bytesDone ?? 0) / (s.provision?.bytesTotal ?? 0))}%` : ""}
                   </small>
                 </div>
               )}
@@ -143,8 +147,8 @@ const FfStackDetail = (props: RoutableProps & { stackId?: string }) => {
               {s.exposedPorts && s.exposedPorts.length > 0 && (
                 <div class="ff-mt8">
                   {s.exposedPorts.map(
-                    (p: string) => (
-                      <span class="ff-intent ff-intent-port ff-me-1">{p}</span>
+                    p => (
+                      <span key={p} class="ff-intent ff-intent-port ff-me-1">{p}</span>
                     )
                   )}
                 </div>
