@@ -444,4 +444,21 @@ assert_eq "/var/lib/flc/vm" "$(unit_exec_option "$new_exec" vm-dir)" "new quoted
 assert_eq "7070" "$(unit_exec_option "$new_exec" api-port)" "new quoted unit api-port parse failed"
 assert_eq "/opt/flc/a%b" "$(unit_setting "$tmp/unit-new" WorkingDirectory)" "new quoted WorkingDirectory unquote failed"
 
+# --- #40: reference systemd unit matches generated default template ---------
+
+ref_unit="$repo_root/deploy/flc.service"
+generated_unit="$tmp/flc-generated.service"
+(
+  reset_vars
+  target_unit="$generated_unit"
+  write_unit
+)
+strip_unit() {
+  awk '!/^[[:space:]]*#/ && NF { sub(/[[:space:]]+$/, ""); print }' "$1"
+}
+if ! diff -u <(strip_unit "$ref_unit") <(strip_unit "$generated_unit") > "$tmp/unit-boundary.diff"; then
+  cat "$tmp/unit-boundary.diff" >&2
+  fail "deploy/flc.service differs from write_unit defaults ($ref_unit vs $generated_unit)"
+fi
+
 echo "all deploy setup shell tests passed"

@@ -281,6 +281,17 @@ public class FgTest {
     return p;
   }
 
+  public static Path repoRoot() {
+    var dir = Path.of(System.getProperty("user.dir")).toAbsolutePath();
+    while (dir != null && !(Files.isDirectory(dir.resolve("deploy")) && Files.isDirectory(dir.resolve("ff-jni")))) {
+      dir = dir.getParent();
+    }
+    if (dir == null) {
+      throw new IllegalStateException("expected repository root containing deploy/ and ff-jni/");
+    }
+    return dir;
+  }
+
   public static File freshDir(String name) throws Exception {
     var dir = new File(WORK, name);
     if (dir.exists()) {
