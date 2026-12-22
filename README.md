@@ -57,10 +57,12 @@ OS once, not reimplemented in the hypervisor:
   startup and logs a warning if it is missing.
 
 `deploy/setup.sh` is a standalone installer/upgrader: it downloads the latest
-release, provisions the user and dirs, installs the binaries with their
-capabilities, hardens the vm-dir, and installs a customized `flc.service`.
-`deploy/flc.service` mirrors the generated unit for reference. The hypervisor
-never needs root.
+release, verifies its SHA-256 digest before stopping the service or extracting
+it, provisions the user and dirs, installs the binaries with their capabilities,
+hardens the vm-dir, and installs a customized `flc.service`. Releases publish
+immutable versioned `frag-falcon-<tag>.tar.gz` assets with a matching `.sha256`
+sidecar. `deploy/flc.service` mirrors the generated unit for reference. The
+hypervisor never needs root.
 
 `flc` **refuses to start** if it lacks `CAP_NET_ADMIN` (the systemd unit grants it
 via `AmbientCapabilities`), since it could not create the per-VM TAP devices a

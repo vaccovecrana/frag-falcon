@@ -29,6 +29,12 @@ VPN.
   cumulative expanded bytes, 100:1 compression ratio by default), with
   actionable errors and partial-output cleanup. See
   [CAVEATS §22](https://github.com/vaccovecrana/frag-falcon/blob/main/CAVEATS.md).
+- **Verified release installs.** `deploy/setup.sh` verifies the release tarball's
+  SHA-256 digest (explicit `--sha256`, published `.sha256` asset, or the GitHub
+  release API asset digest for legacy releases) before stopping `flc` or
+  extracting it, and fails closed on a mismatch or missing digest. Release assets
+  are versioned and immutable, `--version TAG` resolves only that tag, and the
+  systemd unit inputs are validated and safely quoted.
 - **Hardened VM storage.** The `--vm-dir` must be mounted `nosuid,nodev,noexec`
   host-wide, so files a guest plants in its rootfs (setuid binaries, device nodes,
   executables) are inert to host-side processes. The hypervisor audits this at

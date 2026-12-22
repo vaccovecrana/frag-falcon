@@ -572,7 +572,11 @@ renames each file into place instead of extracting directly over `/opt/flc`. Tha
 keeps running `fg_vmm`/`libkrun*.so` mappings on their old inodes (avoiding
 `ETXTBSY`/`SIGBUS` from overwriting a busy executable or library) and preserves
 `fg_usermap` ownership, mode and file capabilities. Already-running VMs keep
-using the old binary image until restarted; new VMs use the new files. The
+using the old binary image until restarted; new VMs use the new files. Before
+stopping the service or extracting, the installer verifies the tarball's SHA-256
+digest (explicit `--sha256`, the published `.sha256` asset, or the GitHub release
+API asset digest for legacy releases) and aborts on a mismatch or missing digest;
+release assets are immutable versioned `frag-falcon-<tag>.tar.gz` files. The
 installer still stops a running `flc` before installing: on the first upgrade
 from a unit that predates `KillMode=process`, that old unit's default
 `control-group` kill can terminate running stacks once. Subsequent upgrades and
