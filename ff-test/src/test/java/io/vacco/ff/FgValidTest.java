@@ -3,6 +3,7 @@ package io.vacco.ff;
 import io.vacco.ff.schema.FgResources;
 import io.vacco.ff.schema.FgService;
 import io.vacco.ff.schema.FgStack;
+import io.vacco.ff.service.FgConflictException;
 import io.vacco.ff.service.FgErrors;
 import io.vacco.ff.service.FgServiceValid;
 import io.vacco.ff.service.FgStackValid;
@@ -181,6 +182,73 @@ public class FgValidTest {
       var v = vs.stream().filter(x -> x.key.equals("ff.stack.invalidId")).findFirst().orElseThrow();
       assertEquals("id", v.name);
       assertNotNull(v.params);
+    });
+
+    it("builds validation exceptions with the same keys, names, params and order", () -> {
+      var idEx = FgStackValid.invalidId("bad id!");
+      assertEquals("Invalid stack id", idEx.getMessage());
+      assertEquals(1, idEx.validations.size());
+      var idRv = idEx.validations.get(0);
+      assertEquals("ff.stack.invalidId", idRv.key);
+      assertEquals("id", idRv.name);
+      assertEquals("bad id!", idRv.params.get("0"));
+
+      var errors = FgErrors.create();
+      errors.add(FgStackValid.KEY_INVALID_ID, "id", "bad");
+      errors.add(FgServiceValid.KEY_INVALID_NAME, "services", "bad name");
+      var defEx = FgStackValid.invalidDefinition(errors);
+      assertEquals("Invalid stack definition: 2 error(s)", defEx.getMessage());
+      assertEquals(List.of("ff.stack.invalidId", "ff.stack.service.invalidName"),
+        defEx.validations.stream().map(v -> v.key).toList());
+      assertEquals("bad", defEx.validations.get(0).params.get("0"));
+      assertEquals("bad name", defEx.validations.get(1).params.get("0"));
+
+      var bridgeEx = FgStackValid.unknownBridge("br0");
+      assertEquals("Unknown Linux bridge: br0", bridgeEx.getMessage());
+      var bridgeRv = bridgeEx.validations.get(0);
+      assertEquals("ff.stack.unknownBridge", bridgeRv.key);
+      assertEquals("bridge", bridgeRv.name);
+      assertEquals("br0", bridgeRv.params.get("0"));
+
+      var nameEx = FgServiceValid.invalidName("bad name");
+      assertEquals("Invalid service name", nameEx.getMessage());
+      var nameRv = nameEx.validations.get(0);
+      assertEquals("ff.stack.service.invalidName", nameRv.key);
+      assertEquals("services", nameRv.name);
+      assertEquals("bad name", nameRv.params.get("0"));
+    });
+
+    it("builds conflict and identifier exceptions with existing messages and causes", () -> {
+      var runEx = FgStackValid.stackRunning("stack-1", "app");
+      assertTrue(runEx instanceof FgConflictException);
+      assertEquals("Stack service is running: stack-1/app", runEx.getMessage());
+      var runRv = runEx.validations.get(0);
+      assertEquals("ff.stack.running", runRv.key);
+      assertEquals("status", runRv.name);
+      assertEquals("app", runRv.params.get("0"));
+
+      var missingStack = FgStackValid.noSuchStack("missing");
+      assertTrue(missingStack instanceof IllegalArgumentException);
+      assertEquals("No such stack: missing", missingStack.getMessage());
+
+      var missingService = FgServiceValid.noSuchService("app");
+      assertTrue(missingService instanceof IllegalArgumentException);
+      assertEquals("No such service: app", missingService.getMessage());
+
+      var cause = new RuntimeException("boom");
+      var unreadable = FgStackValid.unreadableDefinition("id", "/tmp/stack.json", cause);
+      assertTrue(unreadable instanceof IllegalStateException);
+      assertEquals("Unable to read stack definition [id] from [/tmp/stack.json]: boom", unreadable.getMessage());
+      assertEquals(cause, unreadable.getCause());
+
+      var empty = FgStackValid.emptyDefinition("id", "/tmp/stack.json");
+      assertEquals("Unable to read stack definition [id] from [/tmp/stack.json]: file is empty", empty.getMessage());
+
+      var wrapped = FgStackValid.invalidDefinition("id", "/tmp/stack.json",
+        FgStackValid.invalidId("bad id!"));
+      assertEquals("Invalid stack definition [id] at [/tmp/stack.json]: Invalid stack id", wrapped.getMessage());
+      assertEquals("ff.stack.invalidId", wrapped.validations.get(0).key);
+      assertEquals("bad id!", wrapped.validations.get(0).params.get("0"));
     });
   }
 }

@@ -40,7 +40,19 @@ public final class FgServiceValid {
     KEY_DEPENDS_ON_UNKNOWN = "ff.stack.service.dependsOn.unknown";
 
   public static final String
-    MSG_INVALID_NAME = "Invalid service name";
+    MSG_INVALID_NAME = "Invalid service name",
+    MSG_NO_SUCH_SERVICE = "No such service: %s";
+
+  public static FgValidationException invalidName(String name) {
+    return FgErrors.failure(
+      MSG_INVALID_NAME,
+      FgErrors.rv(KEY_INVALID_NAME, "services", String.valueOf(name))
+    );
+  }
+
+  public static IllegalArgumentException noSuchService(String service) {
+    return new IllegalArgumentException(String.format(MSG_NO_SUCH_SERVICE, service));
+  }
 
   public static boolean validName(String name) {
     return name != null && !name.isBlank() && SERVICE_NAME.matcher(name).matches();
@@ -48,10 +60,7 @@ public final class FgServiceValid {
 
   public static void requireName(String name) {
     if (!validName(name)) {
-      throw new FgValidationException(
-        MSG_INVALID_NAME,
-        FgErrors.rv(KEY_INVALID_NAME, "services", String.valueOf(name))
-      );
+      throw invalidName(name);
     }
   }
 

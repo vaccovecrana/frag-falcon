@@ -31,8 +31,16 @@ public final class FgErrors {
 
   public void throwIfAny(String message) {
     if (!items.isEmpty()) {
-      throw new FgValidationException(message, toArray());
+      throw failure(message, items);
     }
+  }
+
+  public static FgValidationException failure(String message, List<RvValidation> validations) {
+    return new FgValidationException(message, validations.toArray(RvValidation[]::new));
+  }
+
+  public static FgValidationException failure(String message, RvValidation... validations) {
+    return new FgValidationException(message, validations);
   }
 
   public static RvValidation rv(String key, String name, Object... args) {

@@ -34,10 +34,14 @@ public final class FgVolumeValid {
     return new FgVolumeSpec(parts[0], parts[1], parts.length == 3 ? parts[2] : null);
   }
 
+  public static IllegalArgumentException invalidSpec(String spec) {
+    return new IllegalArgumentException(String.format(MSG_INVALID_SPEC, String.valueOf(spec)));
+  }
+
   public static FgVolume parse(String spec) {
     var parsed = splitSpec(spec);
     if (parsed == null || (parsed.mode != null && !parsed.mode.equals("ro"))) {
-      throw new IllegalArgumentException(String.format(MSG_INVALID_SPEC, String.valueOf(spec)));
+      throw invalidSpec(spec);
     }
     return FgVolume.of(parsed.host, parsed.guest, "ro".equals(parsed.mode));
   }
