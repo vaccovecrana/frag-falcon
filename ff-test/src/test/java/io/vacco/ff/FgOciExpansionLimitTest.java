@@ -2,6 +2,7 @@ package io.vacco.ff;
 
 import io.vacco.ff.oci.FgDockerIo;
 import io.vacco.ff.oci.FgOciExpansion;
+import io.vacco.ff.oci.FgOciExpansionValid;
 import io.vacco.ff.oci.FgOciLimits;
 import j8spec.annotation.DefinedOrder;
 import j8spec.junit.J8SpecRunner;
@@ -166,6 +167,15 @@ public class FgOciExpansionLimitTest {
       assertThrows(IllegalArgumentException.class, () -> new FgOciLimits(1, 0, 1, 1));
       assertThrows(IllegalArgumentException.class, () -> new FgOciLimits(1, 1, 0, 1));
       assertThrows(IllegalArgumentException.class, () -> new FgOciLimits(1, 1, 1, 0));
+    });
+
+    it("builds expansion and limit exceptions through named factories", () -> {
+      var count = FgOciExpansionValid.layerCountExceeded(3, 2);
+      assertEquals("OCI image has 3 layers, limit 2", count.getMessage());
+      var layer = FgOciExpansionValid.layerBytesExceeded("layer-0", 5, 4);
+      assertTrue(layer.getMessage().contains("per-layer limit"));
+      assertEquals("Missing OCI limits", FgOciExpansionValid.missingLimits().getMessage());
+      assertEquals("OCI maxLayers must be positive: 0", FgOciExpansionValid.invalidMaxLayers(0).getMessage());
     });
   }
 }

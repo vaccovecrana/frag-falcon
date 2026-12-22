@@ -20,7 +20,6 @@ import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.time.Duration;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Locale;
@@ -109,7 +108,7 @@ public class FgDockerIo {
     var scheme = uri.getScheme();
     var host = uri.getHost();
     if (scheme == null || host == null) {
-      throw new IllegalStateException(format("URL is missing scheme or host: [%s]", uri));
+      throw FgRegistryValid.invalidOrigin(uri);
     }
     int port = uri.getPort();
     if (port < 0) {
@@ -131,25 +130,17 @@ public class FgDockerIo {
     try {
       next = current.resolve(location);
     } catch (IllegalArgumentException e) {
-      throw new IllegalStateException(format(
-        "Invalid redirect Location [%s] from [%s]", location, current
-      ), e);
+      throw FgRegistryValid.invalidRedirectLocation(location, current, e);
     }
     var scheme = next.getScheme();
     if (scheme == null || (!scheme.equalsIgnoreCase("http") && !scheme.equalsIgnoreCase("https"))) {
-      throw new IllegalStateException(format(
-        "Unsupported redirect scheme [%s] from [%s]", scheme, current
-      ));
+      throw FgRegistryValid.unsupportedRedirectScheme(scheme, current);
     }
     if (current.getScheme().equalsIgnoreCase("https") && scheme.equalsIgnoreCase("http")) {
-      throw new IllegalStateException(format(
-        "Refusing HTTPS to HTTP redirect from [%s] to [%s]", current, next
-      ));
+      throw FgRegistryValid.insecureRedirect(current, next);
     }
     if (next.getHost() == null) {
-      throw new IllegalStateException(format(
-        "Redirect Location [%s] from [%s] has no host", location, current
-      ));
+      throw FgRegistryValid.redirectMissingHost(location, current);
     }
     return next;
   }
@@ -160,7 +151,7 @@ public class FgDockerIo {
     try {
       initial = URI.create(urlString);
     } catch (IllegalArgumentException e) {
-      throw new IllegalStateException(format("Invalid URL [%s]", urlString), e);
+      throw FgRegistryValid.invalidUrl(urlString, e);
     }
     var initialOrigin = originOf(initial);
     var current = initial;
@@ -177,26 +168,22 @@ public class FgDockerIo {
       try {
         response = httpClient.send(builder.build(), HttpResponse.BodyHandlers.ofInputStream());
       } catch (HttpTimeoutException e) {
-        throw new IllegalStateException(format("Timed out after %s while GETting [%s]", requestTimeout, current), e);
+        throw FgRegistryValid.requestTimedOut(requestTimeout, current, e);
       } catch (IOException e) {
-        throw new IllegalStateException(format("Unable to GET [%s]", current), e);
+        throw FgRegistryValid.requestFailed(current, e);
       } catch (InterruptedException e) {
         Thread.currentThread().interrupt();
-        throw new IllegalStateException(format("Interrupted while GETting [%s]", current), e);
+        throw FgRegistryValid.requestInterrupted(current, e);
       }
       int code = response.statusCode();
       if (REDIRECTS.contains(code)) {
         var location = response.headers().firstValue("Location").orElse(null);
         closeQuietly(response.body());
         if (location == null || location.isBlank()) {
-          throw new IllegalStateException(format(
-            "Redirected (%d) without a Location header while GETting [%s]", code, current
-          ));
+          throw FgRegistryValid.redirectMissingLocation(code, current);
         }
         if (redirects >= MAX_REDIRECTS) {
-          throw new IllegalStateException(format(
-            "Too many redirects (max %d) while GETting [%s]", MAX_REDIRECTS, initial
-          ));
+          throw FgRegistryValid.tooManyRedirects(MAX_REDIRECTS, initial);
         }
         var next = resolveRedirect(current, location);
         if (!initialOrigin.equals(originOf(next))) {
@@ -208,11 +195,9 @@ public class FgDockerIo {
       if (code < 200 || code >= 300) {
         closeQuietly(response.body());
         if (code == 401) {
-          throw new FgHttpException(code, format(
-            "Unauthorized request for [%s]. Check token and registry permissions.", current
-          ));
+          throw FgRegistryValid.unauthorized(current);
         }
-        throw new FgHttpException(code, format("Registry returned HTTP %d for [%s]", code, current));
+        throw FgRegistryValid.httpStatus(code, current);
       }
       return response;
     }
@@ -226,9 +211,7 @@ public class FgDockerIo {
     while ((read = body.read(buf)) != -1) {
       total += read;
       if (total > maxBytes) {
-        throw new IllegalStateException(format(
-          "Response body from [%s] exceeds limit of %d bytes", source, maxBytes
-        ));
+        throw FgRegistryValid.responseTooLarge(source, maxBytes);
       }
       out.write(buf, 0, read);
     }
@@ -239,14 +222,14 @@ public class FgDockerIo {
     try {
       return JsonParser.parseString(body);
     } catch (JsonParseException e) {
-      throw new IllegalStateException(format("Invalid JSON from [%s]: %s", source, e.getMessage()), e);
+      throw FgOciManifestValid.invalidJson(source, e);
     }
   }
 
   static JsonObject parseJsonObject(String body, String source) {
     var element = parseJson(body, source);
     if (element == null || !element.isJsonObject()) {
-      throw new IllegalStateException(format("Expected JSON object from [%s]", source));
+      throw FgOciManifestValid.expectedJsonObject(source);
     }
     return element.getAsJsonObject();
   }
@@ -257,17 +240,17 @@ public class FgDockerIo {
       var text = new String(readBody(body, MAX_JSON_BYTES, urlString), StandardCharsets.UTF_8);
       return parseJsonObject(text, urlString);
     } catch (IOException e) {
-      throw new IllegalStateException(format("Unable to load JSON content: [%s]", urlString), e);
+      throw FgRegistryValid.jsonLoadFailed(urlString, e);
     }
   }
 
   private static JsonObject requireObject(JsonObject parent, String field, String context) {
     var element = parent.get(field);
     if (element == null || element.isJsonNull()) {
-      throw new IllegalStateException(format("Missing required field [%s] in %s", field, context));
+      throw FgOciManifestValid.missingField(field, context);
     }
     if (!element.isJsonObject()) {
-      throw new IllegalStateException(format("Field [%s] in %s must be an object", field, context));
+      throw FgOciManifestValid.fieldType(field, context, "an object");
     }
     return element.getAsJsonObject();
   }
@@ -275,10 +258,10 @@ public class FgDockerIo {
   private static JsonArray requireArray(JsonObject parent, String field, String context) {
     var element = parent.get(field);
     if (element == null || element.isJsonNull()) {
-      throw new IllegalStateException(format("Missing required field [%s] in %s", field, context));
+      throw FgOciManifestValid.missingField(field, context);
     }
     if (!element.isJsonArray()) {
-      throw new IllegalStateException(format("Field [%s] in %s must be an array", field, context));
+      throw FgOciManifestValid.fieldType(field, context, "an array");
     }
     return element.getAsJsonArray();
   }
@@ -286,24 +269,24 @@ public class FgDockerIo {
   private static String requireString(JsonObject parent, String field, String context) {
     var element = parent.get(field);
     if (element == null || element.isJsonNull()) {
-      throw new IllegalStateException(format("Missing required field [%s] in %s", field, context));
+      throw FgOciManifestValid.missingField(field, context);
     }
     if (!element.isJsonPrimitive() || !element.getAsJsonPrimitive().isString()) {
-      throw new IllegalStateException(format("Field [%s] in %s must be a string", field, context));
+      throw FgOciManifestValid.fieldType(field, context, "a string");
     }
     return element.getAsString();
   }
 
   private static String[] parseStringArray(JsonElement element, String context) {
     if (element == null || !element.isJsonArray()) {
-      throw new IllegalStateException(format("Expected a JSON array for %s", context));
+      throw FgOciManifestValid.expectedJsonArray(context);
     }
     var array = element.getAsJsonArray();
     var result = new String[array.size()];
     for (int i = 0; i < array.size(); i++) {
       var item = array.get(i);
       if (item == null || !item.isJsonPrimitive() || !item.getAsJsonPrimitive().isString()) {
-        throw new IllegalStateException(format("Element %d in %s must be a string", i, context));
+        throw FgOciManifestValid.nonStringElement(i, context);
       }
       result[i] = item.getAsString();
     }
@@ -324,20 +307,16 @@ public class FgDockerIo {
       return MISSING_SIZE;
     }
     if (!size.isJsonPrimitive() || !size.getAsJsonPrimitive().isNumber()) {
-      throw new IllegalStateException(format("Field [size] in %s must be a non-negative integer", context));
+      throw FgOciManifestValid.invalidSize(context);
     }
     try {
       var decimal = size.getAsBigDecimal();
       if (decimal.signum() < 0 || decimal.stripTrailingZeros().scale() > 0) {
-        throw new IllegalStateException(format(
-          "Field [size] in %s must be a non-negative integer, got [%s]", context, size
-        ));
+        throw FgOciManifestValid.invalidSize(context, size);
       }
       return decimal.longValueExact();
     } catch (NumberFormatException | ArithmeticException e) {
-      throw new IllegalStateException(format(
-        "Field [size] in %s must be a non-negative integer, got [%s]", context, size
-      ), e);
+      throw FgOciManifestValid.invalidSize(context, size, e);
     }
   }
 
@@ -346,9 +325,7 @@ public class FgDockerIo {
     try {
       return FgOciStore.validateDigest(value);
     } catch (IllegalArgumentException e) {
-      throw new IllegalStateException(format(
-        "Invalid digest in %s.%s: %s", context, field, e.getMessage()
-      ), e);
+      throw FgOciManifestValid.invalidDigest(context, field, e);
     }
   }
 
@@ -356,7 +333,7 @@ public class FgDockerIo {
     try {
       return MessageDigest.getInstance(canonicalDigest.startsWith("sha256:") ? "SHA-256" : "SHA-512");
     } catch (NoSuchAlgorithmException e) {
-      throw new IllegalStateException(format("Unsupported OCI digest algorithm [%s]", canonicalDigest), e);
+      throw FgOciManifestValid.unsupportedDigestAlgorithm(canonicalDigest, e);
     }
   }
 
@@ -441,9 +418,7 @@ public class FgDockerIo {
           throw e;
         }
         if (i == maxAttempts) {
-          throw new IllegalStateException(
-            format("%s failed after %d attempt(s): %s", label, maxAttempts, e.getMessage()), e
-          );
+          throw FgRegistryValid.retryExhausted(label, maxAttempts, e);
         }
         log.warn("{} failed (attempt {}/{}): {}; retrying", label, i, maxAttempts, e.getMessage());
       }
@@ -458,7 +433,7 @@ public class FgDockerIo {
       var bytes = reader.get();
       var reason = verifyBytes(bytes, canonical, expectedSize);
       if (reason != null) {
-        throw new IllegalStateException(format("Invalid content [%s]: %s", canonical, reason));
+        throw FgRegistryValid.invalidContent(canonical, reason);
       }
       return bytes;
     }, null);
@@ -501,8 +476,7 @@ public class FgDockerIo {
         progress.onBytes(bytesDone[0], totalBytes);
       }
     } catch (IOException e) {
-      var msg = format("Unable to download blob [%s, %s, %s, %s]", registryUrl, repository, blobDigest, outputFile);
-      throw new IllegalStateException(msg, e);
+      throw FgRegistryValid.downloadFailed(registryUrl, repository, blobDigest, outputFile, e);
     }
   }
 
@@ -524,7 +498,7 @@ public class FgDockerIo {
         fetcher.fetch(blobFile);
         var reason = verifyBlob(blobFile, canonical, expectedSize);
         if (reason != null) {
-          throw new IllegalStateException(format("Invalid downloaded OCI blob [%s]: %s", blobFile, reason));
+          throw FgRegistryValid.invalidDownloadedBlob(blobFile, reason);
         }
         return null;
       }, () -> {
@@ -546,7 +520,7 @@ public class FgDockerIo {
     var token = jsonResponse.get("token");
     if (token == null || token.isJsonNull() || !token.isJsonPrimitive()
         || !token.getAsJsonPrimitive().isString() || token.getAsString().isBlank()) {
-      throw new IllegalStateException(format("Auth token response from [%s] is missing a valid token", baseUrl));
+      throw FgRegistryValid.authTokenMissing(baseUrl);
     }
     return token.getAsString();
   }
@@ -558,7 +532,7 @@ public class FgDockerIo {
       var text = new String(readBody(body, MAX_JSON_BYTES, baseUrl), StandardCharsets.UTF_8);
       return parseAuthToken(text, baseUrl);
     } catch (IOException e) {
-      throw new IllegalStateException(format("Unable to request auth token: [%s, %s]", registryTld, Arrays.toString(args)), e);
+      throw FgRegistryValid.authTokenRequestFailed(registryTld, args, e);
     }
   }
 
@@ -572,7 +546,7 @@ public class FgDockerIo {
       try (var body = response.body()) {
         return readBody(body, MAX_JSON_BYTES, configUrl);
       } catch (IOException e) {
-        throw new IllegalStateException(format("Unable to load config content: [%s]", configUrl), e);
+        throw FgRegistryValid.configLoadFailed(configUrl, e);
       }
     });
     return parseJsonObject(new String(data, StandardCharsets.UTF_8), configUrl);
@@ -584,7 +558,7 @@ public class FgDockerIo {
     if (configElement == null || configElement.isJsonNull()) {
       configObj = new JsonObject();
     } else if (!configElement.isJsonObject()) {
-      throw new IllegalStateException(format("Field [config] in [%s] must be an object", source));
+      throw FgOciManifestValid.bracketedFieldType("config", source, "an object");
     } else {
       configObj = configElement.getAsJsonObject();
     }
@@ -596,7 +570,7 @@ public class FgDockerIo {
     var workingDirJson = configObj.get("WorkingDir");
     if (workingDirJson != null && !workingDirJson.isJsonNull()) {
       if (!workingDirJson.isJsonPrimitive() || !workingDirJson.getAsJsonPrimitive().isString()) {
-        throw new IllegalStateException(format("Field [WorkingDir] in [%s] must be a string", context));
+        throw FgOciManifestValid.bracketedFieldType("WorkingDir", context, "a string");
       }
       var wd = workingDirJson.getAsString();
       workingDir = wd.isBlank() ? null : wd;
@@ -616,7 +590,7 @@ public class FgDockerIo {
     var exposedJson = configObj.get("ExposedPorts");
     if (exposedJson != null && !exposedJson.isJsonNull()) {
       if (!exposedJson.isJsonObject()) {
-        throw new IllegalStateException(format("Field [ExposedPorts] in [%s] must be an object", context));
+        throw FgOciManifestValid.bracketedFieldType("ExposedPorts", context, "an object");
       }
       exposedPorts.addAll(exposedJson.getAsJsonObject().keySet());
     }
@@ -626,13 +600,13 @@ public class FgDockerIo {
   static String selectIndexDigest(JsonObject index, String architecture, String os, String source) {
     var manifestsElement = index.get("manifests");
     if (manifestsElement == null || manifestsElement.isJsonNull() || !manifestsElement.isJsonArray()) {
-      throw new IllegalStateException(format("Field [manifests] in index from [%s] must be an array", source));
+      throw FgOciManifestValid.indexFieldType("manifests", source, "an array");
     }
     var manifests = manifestsElement.getAsJsonArray();
     for (int i = 0; i < manifests.size(); i++) {
       var element = manifests.get(i);
       if (element == null || !element.isJsonObject()) {
-        throw new IllegalStateException(format("Descriptor %d in index from [%s] must be an object", i, source));
+        throw FgOciManifestValid.indexDescriptorType(i, source);
       }
       var descriptor = element.getAsJsonObject();
       var platformElement = descriptor.get("platform");
@@ -640,7 +614,7 @@ public class FgDockerIo {
         continue;
       }
       if (!platformElement.isJsonObject()) {
-        throw new IllegalStateException(format("Descriptor %d platform in index from [%s] must be an object", i, source));
+        throw FgOciManifestValid.indexPlatformType(i, source);
       }
       var platform = platformElement.getAsJsonObject();
       var archElement = platform.get("architecture");
@@ -650,7 +624,7 @@ public class FgDockerIo {
       }
       if (!archElement.isJsonPrimitive() || !archElement.getAsJsonPrimitive().isString()
           || !osElement.isJsonPrimitive() || !osElement.getAsJsonPrimitive().isString()) {
-        throw new IllegalStateException(format("Descriptor %d platform fields in index from [%s] must be strings", i, source));
+        throw FgOciManifestValid.indexPlatformFields(i, source);
       }
       if (!archElement.getAsString().equals(architecture) || !osElement.getAsString().equals(os)) {
         continue;
@@ -670,10 +644,10 @@ public class FgDockerIo {
       layersElement = manifest.get("fsLayers");
     }
     if (layersElement == null || layersElement.isJsonNull()) {
-      throw new IllegalStateException(format("Manifest from [%s] is missing layers", manifestSource));
+      throw FgOciManifestValid.missingLayers(manifestSource);
     }
     if (!layersElement.isJsonArray()) {
-      throw new IllegalStateException(format("Field [layers] in manifest from [%s] must be an array", manifestSource));
+      throw FgOciManifestValid.manifestFieldType("layers", manifestSource, "an array");
     }
     var layers = layersElement.getAsJsonArray();
     new FgOciExpansion(limits).checkLayerCount(layers.size());
@@ -684,9 +658,7 @@ public class FgDockerIo {
     for (int li = 0; li < layers.size(); li++) {
       var layerElement = layers.get(li);
       if (layerElement == null || !layerElement.isJsonObject()) {
-        throw new IllegalStateException(format(
-          "Layer %d in manifest from [%s] must be an object", li + 1, manifestSource
-        ));
+        throw FgOciManifestValid.manifestLayerType(li + 1, manifestSource);
       }
       var layerObj = layerElement.getAsJsonObject();
       var layerContext = format("manifest layer %d from [%s]", li + 1, manifestSource);
@@ -795,10 +767,7 @@ public class FgDockerIo {
         return processManifest(manifest0, registryUrl, repoName, authToken, store, rootfsDir, progress, limits, digestUrl)
           .withSource(ref.source);
       }
-      throw new IllegalStateException(format(
-        "Unable to find OCI V1 manifest for %s, %s, %s",
-        ref.source, architecture, os
-      ));
+      throw FgOciManifestValid.manifestNotFound(ref.source, architecture, os);
     }
     return processManifest(manifest, registryUrl, repoName, authToken, store, rootfsDir, progress, limits, manifestUrl)
       .withSource(ref.source);

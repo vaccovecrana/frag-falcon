@@ -15,13 +15,17 @@ public final class FgWorkingDirValid {
     MSG_MISSING = "Working directory [%s] does not exist in the guest rootfs; "
       + "create it in the image or mount it as a volume";
 
+  public static IllegalStateException missing(String workingDir) {
+    return new IllegalStateException(String.format(MSG_MISSING, workingDir));
+  }
+
   public static void requireExists(FgVm vm, File vmRoot) {
     var workdir = FgVmLaunch.workingDir(vm);
     if (workdir == null) {
       return;
     }
     if (!workingDirExists(vm, vmRoot, workdir)) {
-      throw new IllegalStateException(String.format(MSG_MISSING, workdir));
+      throw missing(workdir);
     }
   }
 

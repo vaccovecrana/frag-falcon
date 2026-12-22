@@ -212,5 +212,29 @@ public class FgValidationGapsTest {
       assertTrue(k.contains("ff.stack.service.dependsOn.unknown"));
       assertFalse(k.toString(), k.contains("ff.stack.services.cyclic"));
     });
+
+    it("builds volume and working-directory exceptions with exact messages", () -> {
+      var spec = FgVolumeValid.invalidSpec("onlyhost");
+      assertTrue(spec instanceof IllegalArgumentException);
+      assertEquals("Invalid volume spec (expected HOST:GUEST[:ro]): onlyhost", spec.getMessage());
+      var missing = FgWorkingDirValid.missing("/workspace");
+      assertTrue(missing instanceof IllegalStateException);
+      assertTrue(missing.getMessage().contains("/workspace"));
+      assertTrue(missing.getMessage().contains("does not exist in the guest rootfs"));
+      assertTrue(missing.getMessage().contains("create it in the image or mount it as a volume"));
+    });
+
+    it("suppresses cycle reporting when an unknown dependency is present", () -> {
+      var s = new FgStack().id("mixed");
+      var a = svc("docker.io/library/alpine:latest");
+      var b = svc("docker.io/library/alpine:latest");
+      a.depends_on = List.of("svc1", "ghost");
+      b.depends_on = List.of("svc0");
+      s.services.put("svc0", a);
+      s.services.put("svc1", b);
+      var k = keys(s);
+      assertTrue(k.toString(), k.contains("ff.stack.service.dependsOn.unknown"));
+      assertFalse(k.toString(), k.contains("ff.stack.services.cyclic"));
+    });
   }
 }

@@ -192,5 +192,24 @@ public class FgVmStartFailureTest {
       assertTrue(failure.get().getMessage().contains("interrupted"));
       assertTrue("expected the thread interrupt flag to be restored", interrupted.get());
     });
+
+    it("builds VM lifecycle exceptions with existing messages and causes", () -> {
+      var vmid = "vm-factory";
+      var spawn = FgVmValid.spawnFailed(vmid, 3);
+      assertEquals(IllegalStateException.class, spawn.getClass());
+      assertEquals("failed to spawn launcher for vm-factory (spawn returned 3)", spawn.getMessage());
+      var timeout = FgVmValid.launcherDiscoveryTimeout(vmid, 2000, new java.io.File("/tmp/vm.log"));
+      assertTrue(timeout.getMessage().contains("did not publish its process name"));
+      var cause = new InterruptedException("stop");
+      var interrupted = FgVmValid.launcherDiscoveryInterrupted(vmid, cause);
+      assertEquals(cause, interrupted.getCause());
+      var first = FgVmValid.terminateFailed(vmid, 42, 1);
+      var second = FgVmValid.tapStillExists("ff0");
+      var failed = FgVmValid.stopFailed(vmid, List.of(first, second));
+      assertEquals("Failed to stop VM [" + vmid + "]: " + first.getMessage() + "; " + second.getMessage(), failed.getMessage());
+      assertEquals(2, failed.getSuppressed().length);
+      assertEquals(first, failed.getSuppressed()[0]);
+      assertEquals(second, failed.getSuppressed()[1]);
+    });
   }
 }

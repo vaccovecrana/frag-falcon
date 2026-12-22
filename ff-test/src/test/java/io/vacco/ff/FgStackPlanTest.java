@@ -3,6 +3,7 @@ package io.vacco.ff;
 import io.vacco.ff.schema.FgService;
 import io.vacco.ff.schema.FgStack;
 import io.vacco.ff.service.FgStackPlan;
+import io.vacco.ff.service.FgStackValid;
 import j8spec.annotation.DefinedOrder;
 import j8spec.junit.J8SpecRunner;
 import org.junit.runner.RunWith;
@@ -75,6 +76,15 @@ public class FgStackPlanTest {
       assertEquals(Integer.valueOf(0), d.get("db"));
       assertEquals(Integer.valueOf(1), d.get("app"));
       assertEquals(Integer.valueOf(2), d.get("web"));
+    });
+
+    it("builds standard state exceptions for unknown dependencies and cycles", () -> {
+      var unknown = FgStackValid.unknownDependency("app", "db");
+      assertEquals(IllegalStateException.class, unknown.getClass());
+      assertEquals("Service [app] depends on unknown service [db]", unknown.getMessage());
+      var cycle = FgStackValid.cyclic(List.of("a", "b"));
+      assertEquals(IllegalStateException.class, cycle.getClass());
+      assertEquals("Cyclic depends_on among services: [a, b]", cycle.getMessage());
     });
   }
 }

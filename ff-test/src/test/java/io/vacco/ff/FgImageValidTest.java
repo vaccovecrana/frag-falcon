@@ -14,6 +14,7 @@ import java.io.File;
 import java.util.List;
 
 import static j8spec.J8Spec.it;
+import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertTrue;
 
 /**
@@ -104,6 +105,20 @@ public class FgImageValidTest {
       var k = out.list().stream().map(v -> v.key).toList();
       assertTrue(k.contains("ff.volume.host.missing"));
       assertTrue(k.contains("ff.volume.guest.absolute"));
+    });
+
+    it("builds invalid metadata exceptions with source, count and error ordering", () -> {
+      var img = new FgImage();
+      img.source = "bad ref";
+      var errors = FgErrors.create();
+      errors.add(FgImageValid.KEY_SOURCE_INVALID, "image.source", "bad ref");
+      errors.add(FgImageValid.KEY_ROOT_DIR_MISSING, "image.rootDir", "");
+      var ex = FgImageValid.invalidMetadata(img, errors);
+      assertEquals("Invalid image metadata for bad ref: 2 error(s)", ex.getMessage());
+      assertEquals(List.of("ff.image.source.invalid", "ff.image.rootDir.missing"),
+        ex.validations.stream().map(v -> v.key).toList());
+      assertEquals("bad ref", ex.validations.get(0).params.get("0"));
+      assertEquals("", ex.validations.get(1).params.get("0"));
     });
   }
 }

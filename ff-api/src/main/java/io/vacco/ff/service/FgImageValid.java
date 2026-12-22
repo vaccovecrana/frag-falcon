@@ -35,15 +35,19 @@ public final class FgImageValid {
     return errors.list();
   }
 
+  public static FgValidationException invalidMetadata(FgImage img, FgErrors errors) {
+    var source = img == null ? "" : String.valueOf(img.source);
+    return FgErrors.failure(
+      String.format(MSG_INVALID_METADATA, source, errors.size()),
+      errors.list()
+    );
+  }
+
   public static void requireValid(FgImage img) {
     var errors = FgErrors.create();
     validate(img, errors);
     if (!errors.isEmpty()) {
-      var source = img == null ? "" : String.valueOf(img.source);
-      throw new FgValidationException(
-        String.format(MSG_INVALID_METADATA, source, errors.size()),
-        errors.toArray()
-      );
+      throw invalidMetadata(img, errors);
     }
   }
 

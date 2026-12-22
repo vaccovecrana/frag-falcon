@@ -78,15 +78,13 @@ public class FgProc {
       var out = new String(p.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
       int code = p.waitFor();
       if (code != 0) {
-        throw new IllegalStateException(
-          "Unable to remove tree [" + path + "] (rm-tree exited " + code + "):\n" + out
-        );
+        throw FgProcValid.rmTreeFailed(path, code, out);
       }
     } catch (IOException e) {
-      throw new IllegalStateException("Unable to run rm-tree for [" + path + "]", e);
+      throw FgProcValid.rmTreeStartFailed(path, e);
     } catch (InterruptedException e) {
       Thread.currentThread().interrupt();
-      throw new IllegalStateException("Interrupted while removing tree [" + path + "]", e);
+      throw FgProcValid.rmTreeInterrupted(path, e);
     }
   }
 

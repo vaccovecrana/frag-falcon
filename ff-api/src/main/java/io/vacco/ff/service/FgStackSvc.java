@@ -9,7 +9,6 @@ import io.vacco.ff.oci.FgOciProgress;
 import io.vacco.ff.oci.FgOciStore;
 import io.vacco.ff.schema.*;
 import io.vacco.ff.util.FgIo;
-import io.vacco.ronove.util.RvValidation;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -118,28 +117,21 @@ public final class FgStackSvc implements AutoCloseable {
     FgStackValid.requireId(id);
     var f = stackJson(id);
     if (!f.isFile()) {
-      throw new IllegalArgumentException("No such stack: " + id);
+      throw FgStackValid.noSuchStack(id);
     }
     FgStack stack;
     try {
       stack = FgIo.fromJson(f, FgStack.class, gson);
     } catch (RuntimeException e) {
-      throw new IllegalStateException(
-        "Unable to read stack definition [" + id + "] from [" + f + "]: " + FgErrors.describe(e), e
-      );
+      throw FgStackValid.unreadableDefinition(id, f.toString(), e);
     }
     if (stack == null) {
-      throw new IllegalStateException(
-        "Unable to read stack definition [" + id + "] from [" + f + "]: file is empty"
-      );
+      throw FgStackValid.emptyDefinition(id, f.toString());
     }
     try {
       FgStackValid.requireIdentifiers(id, stack);
     } catch (FgValidationException e) {
-      throw new FgValidationException(
-        "Invalid stack definition [" + id + "] at [" + f + "]: " + e.getMessage(),
-        e.validations.toArray(RvValidation[]::new)
-      );
+      throw FgStackValid.invalidDefinition(id, f.toString(), e);
     }
     return stack;
   }
@@ -199,7 +191,7 @@ public final class FgStackSvc implements AutoCloseable {
     for (var service : services) {
       FgServiceValid.requireName(service);
       if (active.contains(key(id, service))) {
-        throw new FgBusyException(id, service);
+        throw FgStackLifecycleValid.busy(id, service);
       }
     }
     for (var service : services) {
@@ -298,26 +290,14 @@ public final class FgStackSvc implements AutoCloseable {
             k,
             FgServiceStatus.of(service, vmid, FgVmState.failed, -1).withError(e.getMessage())
           );
-          failures.add(new IllegalStateException(
-            "Failed to stop service [" + id + "/" + service + "]: " + e.getMessage(), e
-          ));
+          failures.add(FgStackLifecycleValid.stopServiceFailed(id, service, e));
         }
       }
     } finally {
       releaseAll(id, order);
     }
     if (!failures.isEmpty()) {
-      var parts = new ArrayList<String>();
-      for (var f : failures) {
-        parts.add(f.getMessage());
-      }
-      var ex = new IllegalStateException(
-        "Failed to stop stack [" + id + "]: " + String.join("; ", parts)
-      );
-      for (var f : failures) {
-        ex.addSuppressed(f);
-      }
-      throw ex;
+      throw FgStackLifecycleValid.stopFailed(id, failures);
     }
     return status(id);
   }
@@ -357,7 +337,7 @@ public final class FgStackSvc implements AutoCloseable {
   void delete(String id, FgStopOp stopOp) {
     FgStackValid.requireId(id);
     if (!claim(id, id)) {
-      throw new FgBusyException(id, id);
+      throw FgStackLifecycleValid.busy(id, id);
     }
     try {
       stop(id, stopOp);
@@ -444,7 +424,7 @@ public final class FgStackSvc implements AutoCloseable {
     FgServiceValid.requireName(service);
     var svc = stack.services.get(service);
     if (svc == null) {
-      throw new IllegalArgumentException("No such service: " + service);
+      throw FgServiceValid.noSuchService(service);
     }
     var id = stack.id;
     var vmid = FgVmId.of(id, service);

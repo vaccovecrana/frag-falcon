@@ -50,23 +50,21 @@ public class FgTap {
       p = pb.start();
       if (!p.waitFor(COMMAND_TIMEOUT_MS, TimeUnit.MILLISECONDS)) {
         p.destroyForcibly();
-        throw new IllegalStateException(
-          "tap command " + args + " timed out after " + COMMAND_TIMEOUT_MS + " ms"
-        );
+        throw FgTapValid.commandTimedOut(args, COMMAND_TIMEOUT_MS);
       }
       int code = p.exitValue();
       var out = new String(p.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
       if (code != 0) {
-        throw new IllegalStateException("tap command " + args + " failed (" + code + "):\n" + out);
+        throw FgTapValid.commandFailed(args, code, out);
       }
     } catch (InterruptedException e) {
       if (p != null) {
         p.destroyForcibly();
       }
       Thread.currentThread().interrupt();
-      throw new IllegalStateException("Interrupted while running tap command " + args, e);
+      throw FgTapValid.commandInterrupted(args, e);
     } catch (IOException e) {
-      throw new IllegalStateException("Unable to run tap command " + args, e);
+      throw FgTapValid.commandStartFailed(args, e);
     }
   }
 }
