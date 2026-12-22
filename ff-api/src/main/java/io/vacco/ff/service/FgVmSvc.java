@@ -88,10 +88,6 @@ public class FgVmSvc {
     return vm;
   }
 
-  public static boolean isProvisioned(FgVm vm, File vmRoot) {
-    return rootfsOf(vmRoot).isDirectory() && imageOf(vmRoot).isFile();
-  }
-
   /**
    * Loads the persisted image metadata, or {@code null} if it is missing or
    * invalid. Invalid metadata is treated as "not provisioned" so the next start

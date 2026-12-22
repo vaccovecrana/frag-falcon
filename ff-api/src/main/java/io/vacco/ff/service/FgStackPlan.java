@@ -8,7 +8,10 @@ import java.util.*;
  * Computes service start/stop order from {@code depends_on} using Kahn's
  * algorithm. Ties are broken by definition order (service map iteration order).
  */
-public class FgStackPlan {
+public final class FgStackPlan {
+
+  private FgStackPlan() {
+  }
 
   public static List<String> startOrder(FgStack stack) {
     var names = stack.serviceNames();

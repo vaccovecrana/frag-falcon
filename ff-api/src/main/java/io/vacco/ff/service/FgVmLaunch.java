@@ -12,7 +12,10 @@ import java.util.List;
 /**
  * Builds the native launcher argument vector for a VM.
  */
-public class FgVmLaunch {
+public final class FgVmLaunch {
+
+  private FgVmLaunch() {
+  }
 
   private static final Logger log = LoggerFactory.getLogger(FgVmLaunch.class);
   public static final int LOG_LINES_DEFAULT = 4096;

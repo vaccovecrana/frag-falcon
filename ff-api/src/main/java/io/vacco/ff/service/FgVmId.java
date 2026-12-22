@@ -8,7 +8,10 @@ package io.vacco.ff.service;
  * <p>Caveat: this is a Java {@code hashCode}-based derivation, so a (unlikely)
  * cross-service collision is possible.
  */
-public class FgVmId {
+public final class FgVmId {
+
+  private FgVmId() {
+  }
 
   public static final String TAP_PREFIX = "ff";
   public static final String MAC_PREFIX = "52:54:00";

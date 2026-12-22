@@ -19,7 +19,10 @@ import java.util.regex.Pattern;
  * consequence is that the host cannot {@code waitpid()} on it: guest exit is
  * observed through {@link #pidOf} process-name discovery, never by blocking.
  */
-public class FgProc {
+public final class FgProc {
+
+  private FgProc() {
+  }
 
   private static final Pattern numeric = Pattern.compile("\\d+");
 

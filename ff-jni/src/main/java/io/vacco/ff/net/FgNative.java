@@ -18,7 +18,10 @@ import java.nio.file.Path;
  * There is no extraction step and no resource-embedding: in production the
  * natives live beside the executable.
  */
-public class FgNative {
+public final class FgNative {
+
+  private FgNative() {
+  }
 
   private static final Path HOME = resolve();
 
