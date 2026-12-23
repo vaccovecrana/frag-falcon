@@ -22,4 +22,5 @@ dependencies {
   api(libs.gson)
   api(libs.shax)
   api(libs.ronovemx)
+  api(libs.aircompressor)
 }

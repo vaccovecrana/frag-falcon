@@ -51,6 +51,8 @@ const TEMPLATES: Record<string, string> = {
     "Duplicate environment variable '{0}'.",
   "ff.stack.service.list.blank":
     "An entry in '{0}' is blank.",
+  "ff.stack.service.list.invalid":
+    "An entry in '{0}' is null or contains NUL.",
   "ff.stack.service.dependsOn.unknown":
     "Depends on unknown service '{0}'.",
   "ff.stack.resources.vcpus":
@@ -65,7 +67,7 @@ const TEMPLATES: Record<string, string> = {
   "ff.image.workingDir.relative": "Image working directory '{0}' must be absolute.",
   "ff.image.workingDir.invalid":
     "Image working directory '{0}' must not contain '..' segments or control characters.",
-  "ff.image.command.blank": "Image {0} contains a blank entry.",
+  "ff.image.command.invalid": "Image {0} contains a null or NUL entry.",
   "ff.image.env.invalid": "'{0}' is not a valid environment variable name.",
   "ff.image.env.duplicate": "Duplicate image environment variable '{0}'.",
   "ff.image.exposedPorts.invalid": "'{0}' is not a valid exposed port (expected PORT/tcp or PORT/udp).",

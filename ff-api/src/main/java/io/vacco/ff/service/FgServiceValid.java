@@ -37,6 +37,7 @@ public final class FgServiceValid {
     KEY_ENVIRONMENT_INVALID = "ff.stack.service.environment.invalid",
     KEY_ENVIRONMENT_DUPLICATE = "ff.stack.service.environment.duplicate",
     KEY_LIST_BLANK = "ff.stack.service.list.blank",
+    KEY_LIST_INVALID = "ff.stack.service.list.invalid",
     KEY_DEPENDS_ON_UNKNOWN = "ff.stack.service.dependsOn.unknown";
 
   public static final String
@@ -149,12 +150,24 @@ public final class FgServiceValid {
   }
 
   private static void validateLists(String path, FgService svc, FgErrors errors) {
-    validateList(path, "entrypoint", svc.entrypoint, errors);
-    validateList(path, "command", svc.command, errors);
-    validateList(path, "depends_on", svc.depends_on, errors);
+    validateCommandList(path, "entrypoint", svc.entrypoint, errors);
+    validateCommandList(path, "command", svc.command, errors);
+    validateDependencyList(path, "depends_on", svc.depends_on, errors);
   }
 
-  private static void validateList(String path, String name, List<String> values, FgErrors errors) {
+  private static void validateCommandList(String path, String name, List<String> values, FgErrors errors) {
+    if (values == null) {
+      return;
+    }
+    for (int i = 0; i < values.size(); i++) {
+      var val = values.get(i);
+      if (val == null || val.indexOf('\0') >= 0) {
+        errors.add(KEY_LIST_INVALID, path + "." + name + "[" + i + "]", name);
+      }
+    }
+  }
+
+  private static void validateDependencyList(String path, String name, List<String> values, FgErrors errors) {
     if (values == null) {
       return;
     }

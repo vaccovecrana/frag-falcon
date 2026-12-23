@@ -287,7 +287,10 @@ must never be exposed publicly; run it behind a private LAN segment or a VPN.
   overrides are carried through `FgVm` unmerged so the resolver has both the
   image metadata (`image.json`)   and the overrides. Without this, a compose file
   that sets only `command` (as some Compose exporters do) would drop the image entrypoint
-  and fail to run the workload.
+  and fail to run the workload. `Entrypoint`/`Cmd` elements are opaque argv
+  strings: empty and whitespace-only values are preserved verbatim (for example
+  `crow-entrypoint.sh "" /bin/crow-agent`); only null and NUL-containing entries
+  are rejected as malformed.
 - **`environment` also follows Docker semantics**, resolved in `FgVmLaunch.env`:
   image `ENV` is inherited and service `environment:` entries override per key.
   The merged list is **de-duplicated** (service wins) because the guest init
@@ -746,9 +749,9 @@ isolated from the host by the microVM boundary. See
 
 ## 22. OCI layer expansion is bounded (decompression and rootfs quotas)
 
-`FgDockerIo` expands downloaded gzip layers into a temporary tar and extracts
-that tar into the rootfs. Both stages are bounded so a hostile or corrupted
-image cannot exhaust memory or disk:
+`FgDockerIo` expands downloaded gzip or zstd layers into a temporary tar and
+extracts that tar into the rootfs. Both stages are bounded so a hostile or
+corrupted image cannot exhaust memory or disk:
 
 - **Limits authority.** `FgOciLimits` holds explicit caps, enforced per image
   by `FgOciExpansion`: `maxLayers` (default **128**), `maxLayerBytes`
@@ -758,7 +761,9 @@ image cannot exhaust memory or disk:
   default **100:1**).
 - **Where enforced.** `FgDockerIo.processManifest` constructs an
   `FgOciExpansion` budget and checks the layer count before removing the old
-  rootfs. `FgDockerIo.expand`/`FgOciExpansion.expandLayer` streams gzip output
+  rootfs. `FgDockerIo.expand`/`FgOciExpansion.expandLayer` detects gzip
+  (`1f 8b`) and zstd (`28 b5 2f fd`) by magic bytes, validates any recognized
+  manifest layer `mediaType` against the content, and streams decoded output
   through a 64 KiB buffer, checking each write against the per-layer,
   cumulative-total and ratio caps. Limit failures are not retried.
 - **Actionable errors.** Failures name the violated limit, the observed and
@@ -773,10 +778,14 @@ image cannot exhaust memory or disk:
 - **Compatibility/configurability.** Existing `extract`/`expand` overloads use
   the defaults; callers may pass custom `FgOciLimits` via the additive
   `FgDockerIo.extract(..., FgOciLimits)` / `FgDockerIo.expand(..., FgOciLimits)`
-  overloads. There are no CLI flags for limits yet. Layer handling still assumes
-  gzip (`GZIPInputStream`); uncompressed or zstd OCI layer media types are not
-  supported here, and the byte/total/layer limits apply unchanged if support is
-  added later (ratio applies only to compressed layers).
+  overloads. There are no CLI flags for limits yet. Compressed layers use gzip
+  (`GZIPInputStream`) or pure-Java zstd (`io.airlift.compress.v3.zstd.ZstdJavaInputStream`,
+  Apache-2.0; no native library or runtime extraction). The zstd decoder caps
+  its window at **8 MiB** and rejects custom dictionaries and big-endian
+  platforms; layers that exceed the window or use unsupported zstd features
+  fail with an actionable expansion error. Uncompressed OCI layer media types
+  are still rejected clearly. The byte/total/layer limits apply identically to
+  gzip and zstd, and ratio applies to both compressed formats.
 
 ## 23. Guest DHCP MTU fallback (upstream PR #1105)
 

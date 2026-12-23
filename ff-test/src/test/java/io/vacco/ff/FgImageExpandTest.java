@@ -6,6 +6,7 @@ import io.vacco.ff.oci.FgImageRef;
 import io.vacco.ff.oci.FgOciProgress;
 import io.vacco.ff.oci.FgOciStore;
 import io.vacco.ff.oci.FgRegistryAuthPolicy;
+import io.vacco.ff.service.FgImageValid;
 import j8spec.annotation.DefinedOrder;
 import j8spec.junit.J8SpecRunner;
 import org.junit.runner.RunWith;
@@ -15,6 +16,7 @@ import java.util.List;
 
 import static io.vacco.ff.FgTest.log;
 import static j8spec.J8Spec.it;
+import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertTrue;
 
 /**
@@ -41,7 +43,9 @@ public class FgImageExpandTest {
     "docker.io/library/busybox:latest",
     "docker.io/drone/drone-runner-docker:linux-amd64",
     "docker.io/grycap/cowsay:latest",
-    "docker.io/dullage/flatnotes:v5.5.5"
+    "docker.io/dullage/flatnotes:v5.5.5",
+    "codefloe.com/crowci/crow-server:v7.6.0",
+    "codefloe.com/crowci/crow-agent:v7.6.0"
     // add more known-problematic image refs here
   );
 
@@ -71,6 +75,20 @@ public class FgImageExpandTest {
         );
         log.info("libkrun: expanded {} -> {}", ref, image);
       }
+    });
+
+    it("extracts the stock CrowCI agent entrypoint with its empty argument intact", () -> {
+      var ref = "codefloe.com/crowci/crow-agent:v7.6.0";
+      var store = new FgOciStore(new File(FgTest.WORK, "oci"), new File(FgTest.WORK, "oci"));
+      var rootfs = FgTest.freshDir("expand-crowci-agent-entrypoint");
+      var image = FgDockerIo.extract(
+        ref, rootfs, store, FgOciProgress.NOOP, FgTest.registryAuthPolicy("codefloe.com")
+      );
+      assertArrayEquals(
+        new String[]{"/sbin/tini", "--", "/usr/local/bin/crow-entrypoint.sh", "", "/bin/crow-agent"},
+        image.entryPoint
+      );
+      assertTrue(FgImageValid.validate(image).toString(), FgImageValid.validate(image).isEmpty());
     });
   }
 }

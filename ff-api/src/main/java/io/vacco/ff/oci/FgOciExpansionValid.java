@@ -16,7 +16,9 @@ public final class FgOciExpansionValid {
     MSG_LAYER_BYTES = "OCI layer%s uncompressed size %d exceeds per-layer limit %d bytes",
     MSG_TOTAL_BYTES = "OCI image%s uncompressed size %d exceeds rootfs quota %d bytes",
     MSG_RATIO = "OCI layer%s compression ratio exceeds limit %d (compressed=%d, uncompressed=%d)",
-    MSG_IO = "Unable to expand [%s -> %s]%s";
+    MSG_UNSUPPORTED = "Unsupported OCI layer format%s: %s (expected gzip or zstd)",
+    MSG_MISMATCH = "OCI layer%s declares media type [%s] but content is [%s]",
+    MSG_IO = "Unable to expand [%s -> %s]%s: %s";
 
   public static IllegalArgumentException invalidMaxLayers(int maxLayers) {
     return new IllegalArgumentException(format(MSG_MAX_LAYERS, maxLayers));
@@ -58,8 +60,24 @@ public final class FgOciExpansionValid {
     ));
   }
 
+  public static IllegalStateException unsupportedLayerFormat(String label, String detail) {
+    return new IllegalStateException(format(MSG_UNSUPPORTED, layerLabel(label), detail));
+  }
+
+  public static IllegalStateException layerMediaTypeMismatch(String label, String mediaType, String detected) {
+    return new IllegalStateException(format(MSG_MISMATCH, layerLabel(label), mediaType, detected));
+  }
+
   public static IllegalStateException expandFailed(File in, File out, String label, IOException cause) {
-    return new IllegalStateException(format(MSG_IO, in, out, layerLabel(label)), cause);
+    return expandFailed(in, out, label, (Throwable) cause);
+  }
+
+  public static IllegalStateException expandFailed(File in, File out, String label, Throwable cause) {
+    var reason = cause.getMessage();
+    if (reason == null || reason.isBlank()) {
+      reason = cause.getClass().getSimpleName();
+    }
+    return new IllegalStateException(format(MSG_IO, in, out, layerLabel(label), reason), cause);
   }
 
   private static String layerLabel(String label) {

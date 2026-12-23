@@ -21,7 +21,7 @@ public final class FgImageValid {
     KEY_ROOT_DIR_MISSING = "ff.image.rootDir.missing",
     KEY_WORKING_DIR_RELATIVE = "ff.image.workingDir.relative",
     KEY_WORKING_DIR_INVALID = "ff.image.workingDir.invalid",
-    KEY_COMMAND_BLANK = "ff.image.command.blank",
+    KEY_COMMAND_INVALID = "ff.image.command.invalid",
     KEY_ENV_INVALID = "ff.image.env.invalid",
     KEY_ENV_DUPLICATE = "ff.image.env.duplicate",
     KEY_EXPOSED_PORTS_INVALID = "ff.image.exposedPorts.invalid";
@@ -118,8 +118,8 @@ public final class FgImageValid {
       return;
     }
     for (int i = 0; i < cmd.length; i++) {
-      if (cmd[i] == null || cmd[i].isBlank()) {
-        errors.add(KEY_COMMAND_BLANK, path + "[" + i + "]", path);
+      if (cmd[i] == null || cmd[i].indexOf('\0') >= 0) {
+        errors.add(KEY_COMMAND_INVALID, path + "[" + i + "]", path);
       }
     }
   }

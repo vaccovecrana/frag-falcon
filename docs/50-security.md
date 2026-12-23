@@ -34,10 +34,11 @@ VPN.
   extraction deliberately assigns ownership to the service user (guest root);
   when extraction runs as root, checked `fchown` calls preserve tar-declared
   ownership and fail on error. See [CAVEATS §15](https://github.com/vaccovecrana/frag-falcon/blob/main/CAVEATS.md).
-- **Bounded layer expansion.** Gzip layer expansion is capped per image by
-  explicit limits (`FgOciLimits`: 128 layers, 4 GiB per expanded layer, 16 GiB
-  cumulative expanded bytes, 100:1 compression ratio by default), with
-  actionable errors and partial-output cleanup. See
+- **Bounded layer expansion.** Gzip and zstd (pure-Java, 8 MiB decoder window)
+  layer expansion is capped per image by explicit limits (`FgOciLimits`: 128
+  layers, 4 GiB per expanded layer, 16 GiB cumulative expanded bytes, 100:1
+  compression ratio by default), with actionable errors and partial-output
+  cleanup. See
   [CAVEATS §22](https://github.com/vaccovecrana/frag-falcon/blob/main/CAVEATS.md).
 - **Verified release installs.** `deploy/setup.sh` verifies the release tarball's
   SHA-256 digest (explicit `--sha256`, published `.sha256` asset, or the GitHub
