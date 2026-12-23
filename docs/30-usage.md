@@ -63,10 +63,10 @@ GET    /api/v1/host             hypervisor host name (browser tab title)
 ## Service semantics
 
 - **Image expansion limits**: pulls and extractions fail closed on malformed or
-  truncated tar layers, and layer expansion is bounded by default (128 layers,
-  4 GiB uncompressed per layer, 16 GiB cumulative expanded bytes, 100:1
-  compression ratio). Limit failures report the violated bound and remove
-  partial expanded output. See
+  truncated tar layers, and layer expansion (gzip and zstd) is bounded by
+  default (128 layers, 4 GiB uncompressed per layer, 16 GiB cumulative expanded
+  bytes, 100:1 compression ratio). Limit failures report the violated bound and
+  remove partial expanded output. See
   [CAVEATS §22](https://github.com/vaccovecrana/frag-falcon/blob/main/CAVEATS.md).
 - **Image**: every image reference must include an explicit registry host. Docker
   Hub short names are not expanded automatically, so official images must be
@@ -97,7 +97,9 @@ GET    /api/v1/host             hypervisor host name (browser tab title)
   (empty value); it is **not** a host-environment passthrough.
 - **entrypoint / command** follow Docker semantics: a service `entrypoint`
   replaces the image `Entrypoint`; a service `command` replaces the image `Cmd`
-  while keeping the image `Entrypoint`.
+  while keeping the image `Entrypoint`. Entries are passed verbatim as argv, so
+  empty and whitespace-only arguments are valid and preserved; null or
+  NUL-containing entries are rejected.
 - **restart**: `always | unless-stopped | on-failure | no`. When omitted or blank,
   the service is not restarted automatically (same as `no`); the UI's new-stack
   template preselects `unless-stopped`, which is saved explicitly. `on-failure` is

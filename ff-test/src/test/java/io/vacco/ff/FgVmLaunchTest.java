@@ -156,6 +156,28 @@ public class FgVmLaunchTest {
       assertEquals(List.of("/other", "custom"), FgVmLaunch.command(vm));
     });
 
+    it("preserves an empty entrypoint argument through command and launcher args", () -> {
+      var vm = vmWith(null);
+      vm.image.entryPoint = new String[]{
+        "/sbin/tini", "--", "/usr/local/bin/crow-entrypoint.sh", "", "/bin/crow-agent"
+      };
+      var expected = List.of(
+        "/sbin/tini", "--", "/usr/local/bin/crow-entrypoint.sh", "", "/bin/crow-agent"
+      );
+      assertEquals(expected, FgVmLaunch.command(vm));
+      var args = FgVmLaunch.args(vm, new File("/tmp/none"));
+      var idx = args.indexOf("--");
+      assertTrue(idx >= 0);
+      assertEquals(expected, args.subList(idx + 1, args.size()));
+    });
+
+    it("preserves empty and whitespace service override arguments", () -> {
+      var vm = vmWith(null);
+      vm.image.entryPoint = new String[]{"/entry"};
+      vm.command = List.of("", " ");
+      assertEquals(List.of("/entry", "", " "), FgVmLaunch.command(vm));
+    });
+
     it("uses the image Cmd alone when the image has no entrypoint", () -> {
       var vm = vmWith(null);
       vm.image.entryPoint = null;

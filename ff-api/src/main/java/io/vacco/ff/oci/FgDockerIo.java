@@ -85,7 +85,7 @@ public class FgDockerIo {
   record FgImageConfig(String[] entryPoint, String[] cmd, FgEnvVar[] env, String workingDir, List<String> exposedPorts) { // sonda-ignore: java/record-array-component
   }
 
-  record FgManifest(String configDigest, long configSize, String[] layerDigests, long[] layerSizes, long totalBytes) { // sonda-ignore: java/record-array-component
+  record FgManifest(String configDigest, long configSize, String[] layerDigests, long[] layerSizes, String[] layerMediaTypes, long totalBytes) { // sonda-ignore: java/record-array-component
   }
 
   public static void expand(File in, File out) {
@@ -357,6 +357,17 @@ public class FgDockerIo {
       return null;
     }
     return parseStringArray(element, context + "." + field);
+  }
+
+  private static String optionalString(JsonObject parent, String field, String context) {
+    var element = parent.get(field);
+    if (element == null || element.isJsonNull()) {
+      return null;
+    }
+    if (!element.isJsonPrimitive() || !element.getAsJsonPrimitive().isString()) {
+      throw FgOciManifestValid.fieldType(field, context, "a string");
+    }
+    return element.getAsString();
   }
 
   private static long descriptorSize(JsonObject descriptor, String context) {
@@ -695,6 +706,7 @@ public class FgDockerIo {
 
     var layerDigests = new String[layers.size()];
     var layerSizes = new long[layers.size()];
+    var layerMediaTypes = new String[layers.size()];
     long total = 0;
     for (int li = 0; li < layers.size(); li++) {
       var layerElement = layers.get(li);
@@ -713,11 +725,12 @@ public class FgDockerIo {
       long size = descriptorSize(layerObj, layerContext);
       layerDigests[li] = blobSum;
       layerSizes[li] = size;
+      layerMediaTypes[li] = optionalString(layerObj, "mediaType", layerContext);
       if (size >= 0) {
         total += size;
       }
     }
-    return new FgManifest(configDigest, configSize, layerDigests, layerSizes, total);
+    return new FgManifest(configDigest, configSize, layerDigests, layerSizes, layerMediaTypes, total);
   }
 
   private static FgImage processManifest(JsonObject manifest, String registryUrl, String repoName,
@@ -751,7 +764,10 @@ public class FgDockerIo {
             progress.onBytes(bytesDone[0], totalBytes);
           });
         var extractedFile = new File(unzippedDir, blobFile.getName());
-        expansion.expandLayer(blobFile, extractedFile, format("layer %d [%s]", li + 1, canonicalDigest));
+        expansion.expandLayer(
+          blobFile, extractedFile, format("layer %d [%s]", li + 1, canonicalDigest),
+          layout.layerMediaTypes()[li]
+        );
         FgRoot.extractTar(rootfsDir, extractedFile);
         progress.onLayers(li + 1, layout.layerDigests().length);
       }

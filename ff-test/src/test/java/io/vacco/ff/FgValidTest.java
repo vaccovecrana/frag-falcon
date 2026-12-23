@@ -117,6 +117,23 @@ public class FgValidTest {
       assertTrue(keys(s).contains("ff.stack.service.restart.invalid"));
     });
 
+    it("accepts empty and whitespace entrypoint/command arguments", () -> {
+      var s = stack("s", svc("docker.io/library/alpine:latest"));
+      s.services.get("svc0").entrypoint = List.of("/sbin/tini", "--", "entry.sh", "", "/app");
+      s.services.get("svc0").command = List.of("", " ");
+      assertTrue(keys(s).toString(), FgStackValid.validate(s).isEmpty());
+    });
+
+    it("rejects null and NUL entrypoint/command arguments and blank dependencies", () -> {
+      var s = stack("s", svc("docker.io/library/alpine:latest"));
+      s.services.get("svc0").entrypoint = java.util.Arrays.asList("/bin/app", null);
+      s.services.get("svc0").command = List.of("bad\0arg");
+      s.services.get("svc0").depends_on = List.of(" ");
+      var k = keys(s);
+      assertTrue(k.contains("ff.stack.service.list.invalid"));
+      assertTrue(k.contains("ff.stack.service.list.blank"));
+    });
+
     it("accepts an absolute or blank service working_dir", () -> {
       var absolute = stack("s", svc("docker.io/library/alpine:latest"));
       absolute.services.get("svc0").working_dir = "/workspace";

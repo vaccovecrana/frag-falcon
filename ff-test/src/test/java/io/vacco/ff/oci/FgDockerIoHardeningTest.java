@@ -231,6 +231,18 @@ public class FgDockerIoHardeningTest {
       assertEquals("/work", valid.workingDir());
       assertEquals(java.util.List.of("80/tcp"), valid.exposedPorts());
 
+      var emptyArgs = FgDockerIo.parseImageConfig(
+        JsonParser.parseString("""
+          {"config":{"Entrypoint":["/sbin/tini","--","/usr/local/bin/crow-entrypoint.sh","","/bin/crow-agent"],
+          "Cmd":[""," "]}}
+          """).getAsJsonObject(), "config"
+      );
+      assertArrayEquals(
+        new String[]{"/sbin/tini", "--", "/usr/local/bin/crow-entrypoint.sh", "", "/bin/crow-agent"},
+        emptyArgs.entryPoint()
+      );
+      assertArrayEquals(new String[]{"", " "}, emptyArgs.cmd());
+
       for (var bad : new String[]{
         "{\"config\":[]}",
         "{\"config\":{\"Entrypoint\":\"not-array\"}}",
@@ -249,14 +261,23 @@ public class FgDockerIoHardeningTest {
     it("validates manifests, layer descriptors and optional sizes", () -> {
       var manifest = JsonParser.parseString("""
         {"config":{"digest":"%s","size":12},
-         "layers":[{"digest":"%s","size":34},{"blobSum":"%s"}]}
-        """.formatted(DIGEST_A, DIGEST_B, DIGEST_A)).getAsJsonObject();
+         "layers":[
+           {"digest":"%s","size":34,"mediaType":"application/vnd.oci.image.layer.v1.tar+gzip"},
+           {"blobSum":"%s"},
+           {"digest":"%s","size":5,"mediaType":"application/vnd.oci.image.layer.v1.tar+zstd"}
+         ]}
+        """.formatted(DIGEST_A, DIGEST_B, DIGEST_A, DIGEST_B)).getAsJsonObject();
       var parsed = FgDockerIo.parseManifest(manifest, "manifest-url", FgOciLimits.defaults());
       assertEquals(DIGEST_A, parsed.configDigest());
       assertEquals(12, parsed.configSize());
-      assertArrayEquals(new String[]{DIGEST_B, DIGEST_A}, parsed.layerDigests());
-      assertArrayEquals(new long[]{34, -1}, parsed.layerSizes());
-      assertEquals(34, parsed.totalBytes());
+      assertArrayEquals(new String[]{DIGEST_B, DIGEST_A, DIGEST_B}, parsed.layerDigests());
+      assertArrayEquals(new long[]{34, -1, 5}, parsed.layerSizes());
+      assertArrayEquals(
+        new String[]{"application/vnd.oci.image.layer.v1.tar+gzip", null,
+          "application/vnd.oci.image.layer.v1.tar+zstd"},
+        parsed.layerMediaTypes()
+      );
+      assertEquals(39, parsed.totalBytes());
 
       var oldManifest = JsonParser.parseString("""
         {"config":{"digest":"%s"},"fsLayers":[{"blobSum":"%s"}]}
@@ -274,7 +295,8 @@ public class FgDockerIoHardeningTest {
         "{\"config\":{\"digest\":\"" + DIGEST_A + "\",\"size\":-1},\"layers\":[]}",
         "{\"config\":{\"digest\":\"" + DIGEST_A + "\",\"size\":\"12\"},\"layers\":[]}",
         "{\"config\":{\"digest\":\"" + DIGEST_A + "\",\"size\":1.5},\"layers\":[]}",
-        "{\"config\":{\"digest\":\"" + DIGEST_A + "\",\"size\":999999999999999999999999},\"layers\":[]}"
+        "{\"config\":{\"digest\":\"" + DIGEST_A + "\",\"size\":999999999999999999999999},\"layers\":[]}",
+        "{\"config\":{\"digest\":\"" + DIGEST_A + "\"},\"layers\":[{\"digest\":\"" + DIGEST_B + "\",\"mediaType\":1}]}"
       }) {
         assertThrows("expected manifest rejection for " + bad, IllegalStateException.class,
           () -> FgDockerIo.parseManifest(

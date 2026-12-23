@@ -76,11 +76,24 @@ public class FgImageValidTest {
       assertTrue(keys(img).contains("ff.image.workingDir.relative"));
     });
 
-    it("rejects a blank command entry", () -> {
-      var root = FgTest.freshDir("img-blank-cmd");
+    it("accepts empty and whitespace command arguments verbatim", () -> {
+      var root = FgTest.freshDir("img-empty-cmd");
       var img = valid(root);
+      img.entryPoint = new String[]{
+        "/sbin/tini", "--", "/usr/local/bin/crow-entrypoint.sh", "", "/bin/crow-agent"
+      };
       img.cmd = new String[]{"-c", " "};
-      assertTrue(keys(img).contains("ff.image.command.blank"));
+      assertTrue(keys(img).toString(), keys(img).isEmpty());
+    });
+
+    it("rejects null and NUL command entries", () -> {
+      var root = FgTest.freshDir("img-invalid-cmd");
+      var img = valid(root);
+      img.cmd = new String[]{"-c", null};
+      assertTrue(keys(img).contains("ff.image.command.invalid"));
+      var nul = valid(root);
+      nul.entryPoint = new String[]{"/bin/app", "bad\0arg"};
+      assertTrue(keys(nul).contains("ff.image.command.invalid"));
     });
 
     it("rejects an invalid env key and duplicates", () -> {
