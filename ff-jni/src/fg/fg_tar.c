@@ -250,9 +250,6 @@ int fg_parse_pax(const char *buf, size_t len, fg_tar_meta *meta) {
         }
         const char *body = buf + off;
         size_t body_len = rec_end - off - 1;
-        if (memchr(body, '\0', body_len) != NULL) {
-            return -EINVAL;
-        }
         const char *eq = memchr(body, '=', body_len);
         if (eq == NULL) {
             return -EINVAL;
@@ -261,9 +258,15 @@ int fg_parse_pax(const char *buf, size_t len, fg_tar_meta *meta) {
         if (klen == 0) {
             return -EINVAL;
         }
+        if (memchr(body, '\0', klen) != NULL) {
+            return -EINVAL;
+        }
         const char *val = eq + 1;
         size_t vlen = body_len - klen - 1;
         if (klen == 4 && memcmp(body, "path", 4) == 0) {
+            if (memchr(val, '\0', vlen) != NULL) {
+                return -EINVAL;
+            }
             if (vlen >= FG_NAME_MAX_LEN) {
                 return -ENAMETOOLONG;
             }
@@ -271,6 +274,9 @@ int fg_parse_pax(const char *buf, size_t len, fg_tar_meta *meta) {
             meta->pax_path[vlen] = '\0';
             meta->has_pax_path = true;
         } else if (klen == 8 && memcmp(body, "linkpath", 8) == 0) {
+            if (memchr(val, '\0', vlen) != NULL) {
+                return -EINVAL;
+            }
             if (vlen >= FG_NAME_MAX_LEN) {
                 return -ENAMETOOLONG;
             }

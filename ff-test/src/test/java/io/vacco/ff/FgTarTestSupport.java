@@ -155,20 +155,48 @@ final class FgTarTestSupport {
     return new OwnedEntry(entry, uid, gid);
   }
 
-  static Object pax(String key, String value) {
-    byte[] v = value.getBytes(StandardCharsets.UTF_8);
-    byte[] keyBytes = (" " + key + "=").getBytes(StandardCharsets.UTF_8);
-    int body = keyBytes.length + v.length + 1;
+  static byte[] paxRecord(String key, byte[] value) {
+    return paxRecord(key.getBytes(StandardCharsets.UTF_8), value);
+  }
+
+  static byte[] paxRecord(byte[] key, byte[] value) {
+    int body = 1 + key.length + 1 + value.length + 1;
     int len = body + 1;
     while (Integer.toString(len).length() + body != len) {
       len++;
     }
     byte[] data = new byte[len];
-    byte[] prefix = (len + " " + key + "=").getBytes(StandardCharsets.UTF_8);
+    byte[] prefix = (len + " ").getBytes(StandardCharsets.UTF_8);
     System.arraycopy(prefix, 0, data, 0, prefix.length);
-    System.arraycopy(v, 0, data, prefix.length, v.length);
+    int off = prefix.length;
+    System.arraycopy(key, 0, data, off, key.length);
+    off += key.length;
+    data[off++] = '=';
+    System.arraycopy(value, 0, data, off, value.length);
     data[len - 1] = '\n';
-    return new RawEntry('x', data);
+    return data;
+  }
+
+  static Object pax(String key, String value) {
+    return pax('x', paxRecord(key, value.getBytes(StandardCharsets.UTF_8)));
+  }
+
+  static Object pax(String key, byte[] value) {
+    return pax('x', paxRecord(key, value));
+  }
+
+  static Object pax(char type, byte[]... records) {
+    int total = 0;
+    for (byte[] r : records) {
+      total += r.length;
+    }
+    byte[] data = new byte[total];
+    int off = 0;
+    for (byte[] r : records) {
+      System.arraycopy(r, 0, data, off, r.length);
+      off += r.length;
+    }
+    return new RawEntry(type, data);
   }
 
   static Object gnuLong(char type, String value) {

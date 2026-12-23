@@ -164,6 +164,78 @@ public class FgTarValidationTest {
       assertExtractFails(root, tar);
     });
 
+    it("rejects NUL in PAX keys and interpreted values", () -> {
+      var root = freshRoot();
+      var tar = new File(FgTest.WORK, "pax-nul-key.tar");
+      var key = "SCHILY.\0xattr".getBytes(StandardCharsets.UTF_8);
+      writeTar(tar, pax('x', paxRecord(key, "v".getBytes(StandardCharsets.UTF_8))), file("ok", "x"));
+      assertExtractFails(-22, root, tar);
+
+      var root2 = freshRoot();
+      var tar2 = new File(FgTest.WORK, "pax-nul-path.tar");
+      writeTar(tar2, pax('x', paxRecord("path", new byte[]{'a', 0, 'b'})), file("ok", "x"));
+      assertExtractFails(-22, root2, tar2);
+
+      var root3 = freshRoot();
+      var tar3 = new File(FgTest.WORK, "pax-nul-linkpath.tar");
+      writeTar(tar3, pax('x', paxRecord("linkpath", new byte[]{'a', 0, 'b'})), file("ok", "x"));
+      assertExtractFails(-22, root3, tar3);
+
+      var root4 = freshRoot();
+      var tar4 = new File(FgTest.WORK, "pax-nul-size.tar");
+      writeTar(tar4, pax('x', paxRecord("size", new byte[]{'1', 0})), file("ok", "x"));
+      assertExtractFails(-22, root4, tar4);
+    });
+
+    it("rejects malformed framing with binary PAX values", () -> {
+      var cap = new byte[]{0x01, 0x00, 0x00, 0x02, 0x40, 0x00, 0x00, 0x00};
+      var key = "SCHILY.xattr.security.capability";
+
+      var shortLen = paxRecord(key, cap);
+      shortLen[1] = '0';
+      var root = freshRoot();
+      var tar = new File(FgTest.WORK, "pax-binary-short-length.tar");
+      writeTar(tar, pax('x', shortLen), file("ok", "x"));
+      assertExtractFails(-22, root, tar);
+
+      var longLen = paxRecord(key, cap);
+      longLen[0] = '9';
+      longLen[1] = '9';
+      var root2 = freshRoot();
+      var tar2 = new File(FgTest.WORK, "pax-binary-long-length.tar");
+      writeTar(tar2, pax('x', longLen), file("ok", "x"));
+      assertExtractFails(-22, root2, tar2);
+
+      var noSpace = paxRecord(key, cap);
+      noSpace[2] = 'X';
+      var root3 = freshRoot();
+      var tar3 = new File(FgTest.WORK, "pax-binary-no-space.tar");
+      writeTar(tar3, pax('x', noSpace), file("ok", "x"));
+      assertExtractFails(-22, root3, tar3);
+
+      var noNewline = paxRecord(key, cap);
+      noNewline[noNewline.length - 1] = 'X';
+      var root4 = freshRoot();
+      var tar4 = new File(FgTest.WORK, "pax-binary-no-newline.tar");
+      writeTar(tar4, pax('x', noNewline), file("ok", "x"));
+      assertExtractFails(-22, root4, tar4);
+
+      var root5 = freshRoot();
+      var tar5 = new File(FgTest.WORK, "pax-no-equals.tar");
+      writeTar(tar5, new RawEntry('x', "12 noequals\n".getBytes(StandardCharsets.UTF_8)), file("ok", "x"));
+      assertExtractFails(-22, root5, tar5);
+
+      var root6 = freshRoot();
+      var tar6 = new File(FgTest.WORK, "pax-empty-key.tar");
+      writeTar(tar6, pax('x', paxRecord(new byte[0], "v".getBytes(StandardCharsets.UTF_8))), file("ok", "x"));
+      assertExtractFails(-22, root6, tar6);
+
+      var root7 = freshRoot();
+      var tar7 = new File(FgTest.WORK, "pax-length-overflow.tar");
+      writeTar(tar7, new RawEntry('x', "99999999999999999999 a=b\n".getBytes(StandardCharsets.UTF_8)), file("ok", "x"));
+      assertExtractFails(-22, root7, tar7);
+    });
+
     it("resets PAX metadata after a whiteout entry", () -> {
       var root = freshRoot();
       var tar = new File(FgTest.WORK, "pax-whiteout-reset.tar");
