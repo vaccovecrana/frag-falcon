@@ -24,7 +24,17 @@ The distribution lands in `ff-app/build/distributions/frag-falcon-<version>.tar.
 --api-port=PORT      API port (default 7070)
 --log-format=FORMAT  text|json (default text)
 --log-level=LEVEL    error|warning|info|debug|trace (default info)
+--token-registries=LIST
+                     registries allowed to request anonymous Bearer tokens
+                     (comma-separated, repeatable; default none)
 ```
+
+Anonymous Bearer token authentication is challenge-driven: on a `401` response
+`flc` follows the registry's `WWW-Authenticate: Bearer` challenge and retries
+with the issued token. The registry must be listed in `--token-registries`; the
+shipped systemd unit passes `docker.io,ghcr.io` by default (add more, e.g.
+`codefloe.com`, by extending that comma-separated list). Private registry
+credentials are not supported yet (issue #10).
 
 `--vm-dir` holds the working set (extracted rootfs, stack definitions, logs);
 `--oci-dir` holds the downloaded layer blob cache. They can live on different

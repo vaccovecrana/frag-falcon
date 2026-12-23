@@ -22,7 +22,9 @@ import java.util.ArrayList;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Locale;
+import java.util.Objects;
 import java.util.Set;
+import java.util.function.Consumer;
 import java.util.function.Supplier;
 
 import static io.vacco.ff.util.FgIo.delete;
@@ -38,8 +40,6 @@ import static java.lang.String.join;
 public class FgDockerIo {
 
   public static final String
-    dockerTld = "docker.io", dockerAuthTld = "auth.docker.io", dockerService = "registry.docker.io",
-    githubTld = "ghcr.io",
     mimeTypeOciManifestV1 = "application/vnd.oci.image.manifest.v1+json",
     mimeTypeOciImageV1 = "application/vnd.oci.image.index.v1+json",
     mimeTypeOciConfigV1 = "application/vnd.oci.image.config.v1+json",
@@ -47,11 +47,14 @@ public class FgDockerIo {
 
   public static final String dockerOs = "linux", dockerArch = "amd64";
 
+  private static final String DOCKER_HUB_REGISTRY = "docker.io";
+  private static final String DOCKER_HUB_ENDPOINT = "registry-1.docker.io";
+
   private static final Logger log = LoggerFactory.getLogger(FgDockerIo.class);
   private static final Duration CONNECT_TIMEOUT = Duration.ofSeconds(10);
   private static final Duration REQUEST_TIMEOUT = Duration.ofSeconds(30);
   private static final int MAX_REDIRECTS = 5;
-  private static final int MAX_JSON_BYTES = 4 * 1024 * 1024;
+  static final int MAX_JSON_BYTES = 4 * 1024 * 1024;
   private static final HttpClient client = HttpClient.newBuilder()
     .connectTimeout(CONNECT_TIMEOUT)
     .followRedirects(HttpClient.Redirect.NEVER)
@@ -120,8 +123,8 @@ public class FgDockerIo {
     return scheme.toLowerCase(Locale.ROOT) + "://" + host.toLowerCase(Locale.ROOT) + ":" + port;
   }
 
-  private static HttpResponse<InputStream> registryGet(String urlString, String authToken, String accept) {
-    return registryGet(urlString, authToken, accept, client, REQUEST_TIMEOUT);
+  private static HttpResponse<InputStream> registryGet(String urlString, FgRegistryAuth auth, String accept) {
+    return registryGetWithAuth(urlString, auth, accept, client, REQUEST_TIMEOUT);
   }
 
   static URI resolveRedirect(URI current, String location) {
@@ -146,6 +149,23 @@ public class FgDockerIo {
 
   static HttpResponse<InputStream> registryGet(String urlString, String authToken, String accept,
                                                 HttpClient httpClient, Duration requestTimeout) {
+    return registryGet(urlString, authToken, accept, httpClient, requestTimeout, null);
+  }
+
+  static HttpResponse<InputStream> registryGet(String urlString, String authToken, String accept,
+                                                HttpClient httpClient, Duration requestTimeout,
+                                                Consumer<URI> redirectValidator) {
+    return registryGetRaw(
+      urlString, authToken, accept, httpClient, requestTimeout, redirectValidator, false
+    ).response();
+  }
+
+  private record FgRawResponse(HttpResponse<InputStream> response, URI finalUri) {
+  }
+
+  private static FgRawResponse registryGetRaw(String urlString, String authToken, String accept,
+                                               HttpClient httpClient, Duration requestTimeout,
+                                               Consumer<URI> redirectValidator, boolean returnUnauthorized) {
     URI initial;
     try {
       initial = URI.create(urlString);
@@ -185,6 +205,9 @@ public class FgDockerIo {
           throw FgRegistryValid.tooManyRedirects(MAX_REDIRECTS, initial);
         }
         var next = resolveRedirect(current, location);
+        if (redirectValidator != null) {
+          redirectValidator.accept(next);
+        }
         if (!initialOrigin.equals(originOf(next))) {
           token = null;
         }
@@ -192,17 +215,64 @@ public class FgDockerIo {
         continue;
       }
       if (code < 200 || code >= 300) {
+        if (code == 401 && returnUnauthorized) {
+          return new FgRawResponse(response, current);
+        }
         closeQuietly(response.body());
         if (code == 401) {
           throw FgRegistryValid.unauthorized(current);
         }
         throw FgRegistryValid.httpStatus(code, current);
       }
-      return response;
+      return new FgRawResponse(response, current);
     }
   }
 
-  private static byte[] readBody(InputStream body, int maxBytes, String source) throws IOException {
+  static HttpResponse<InputStream> registryGetWithAuth(String urlString, FgRegistryAuth auth, String accept,
+                                                       HttpClient httpClient, Duration requestTimeout) {
+    if (auth == null) {
+      return registryGet(urlString, null, accept, httpClient, requestTimeout);
+    }
+    URI initial;
+    try {
+      initial = URI.create(urlString);
+    } catch (IllegalArgumentException e) {
+      throw FgRegistryValid.invalidUrl(urlString, e);
+    }
+    var initialOrigin = originOf(initial);
+    var token = auth.initialToken();
+    int authAttempts = 0;
+    while (true) {
+      var raw = registryGetRaw(urlString, token, accept, httpClient, requestTimeout, null, true);
+      var response = raw.response();
+      if (response.statusCode() != 401) {
+        return response;
+      }
+      var current = raw.finalUri();
+      var headers = response.headers().allValues("WWW-Authenticate");
+      closeQuietly(response.body());
+      if (headers == null || headers.isEmpty() || headers.stream().allMatch(h -> h == null || h.isBlank())) {
+        throw FgRegistryValid.unauthorized(current);
+      }
+      if (!initialOrigin.equals(originOf(current))) {
+        throw FgRegistryValid.unauthorized(current);
+      }
+      if (!auth.allowsRegistry()) {
+        throw FgRegistryValid.tokenAuthNotAllowed(current, auth.registryKey());
+      }
+      if (authAttempts >= 1) {
+        throw FgRegistryValid.unauthorizedAfterToken(current);
+      }
+      var challenge = FgRegistryChallenge.findBearer(headers, current);
+      if (challenge == null) {
+        throw FgRegistryValid.unauthorized(current);
+      }
+      token = auth.tokenFor(challenge, token != null);
+      authAttempts++;
+    }
+  }
+
+  static byte[] readBody(InputStream body, int maxBytes, String source) throws IOException {
     var out = new ByteArrayOutputStream();
     var buf = new byte[8192];
     int total = 0;
@@ -233,8 +303,8 @@ public class FgDockerIo {
     return element.getAsJsonObject();
   }
 
-  private static JsonObject getJsonResponse(String urlString, String authToken, String... acceptHeaders) {
-    var response = registryGet(urlString, authToken, join(",", acceptHeaders));
+  private static JsonObject getJsonResponse(String urlString, FgRegistryAuth auth, String... acceptHeaders) {
+    var response = registryGet(urlString, auth, join(",", acceptHeaders));
     try (var body = response.body()) {
       var text = new String(readBody(body, MAX_JSON_BYTES, urlString), StandardCharsets.UTF_8);
       return parseJsonObject(text, urlString);
@@ -449,11 +519,11 @@ public class FgDockerIo {
   }
 
   private static void downloadBlob(String registryUrl, String repository, String blobDigest,
-                                   File outputFile, String authToken, FgOciProgress progress,
+                                   File outputFile, FgRegistryAuth auth, FgOciProgress progress,
                                    long[] bytesDone, long totalBytes) {
     var blobUrl = registryUrl + repository + "/blobs/" + blobDigest;
     log.info("Downloading layer: {}", blobUrl);
-    var response = registryGet(blobUrl, authToken, null);
+    var response = registryGet(blobUrl, auth, null);
     try (var in = new BufferedInputStream(response.body());
          var out = new FileOutputStream(outputFile)) {
       var buffer = new byte[8192];
@@ -504,33 +574,16 @@ public class FgDockerIo {
   }
 
   static String parseAuthToken(String text, String baseUrl) {
-    var jsonResponse = parseJsonObject(text, baseUrl);
-    var token = jsonResponse.get("token");
-    if (token == null || token.isJsonNull() || !token.isJsonPrimitive()
-        || !token.getAsJsonPrimitive().isString() || token.getAsString().isBlank()) {
-      throw FgRegistryValid.authTokenMissing(baseUrl);
-    }
-    return token.getAsString();
-  }
-
-  private static String requestAuthToken(String registryTld, String... args) {
-    var baseUrl = format("https://%s/token?%s", registryTld, join("&", args));
-    var response = registryGet(baseUrl, null, null);
-    try (var body = response.body()) {
-      var text = new String(readBody(body, MAX_JSON_BYTES, baseUrl), StandardCharsets.UTF_8);
-      return parseAuthToken(text, baseUrl);
-    } catch (IOException e) {
-      throw FgRegistryValid.authTokenRequestFailed(registryTld, args, e);
-    }
+    return FgRegistryAuth.parseAuthToken(text, baseUrl);
   }
 
   private static JsonObject getConfigJson(String registryUrl, String repository,
-                                          String configDigest, long configSize, String authToken) {
+                                          String configDigest, long configSize, FgRegistryAuth auth) {
     var canonical = FgOciStore.validateDigest(configDigest);
     var configUrl = registryUrl + repository + "/blobs/" + canonical;
     log.info("Retrieving config: {}", configUrl);
     var data = fetchVerified(CONFIG_ATTEMPTS, format("Download config [%s]", canonical), canonical, configSize, () -> {
-      var response = registryGet(configUrl, authToken, mimeTypeOciConfigV1);
+      var response = registryGet(configUrl, auth, mimeTypeOciConfigV1);
       try (var body = response.body()) {
         return readBody(body, MAX_JSON_BYTES, configUrl);
       } catch (IOException e) {
@@ -668,12 +721,12 @@ public class FgDockerIo {
   }
 
   private static FgImage processManifest(JsonObject manifest, String registryUrl, String repoName,
-                                         String authToken, FgOciStore store, File rootfsDir,
+                                         FgRegistryAuth auth, FgOciStore store, File rootfsDir,
                                          FgOciProgress progress, FgOciLimits limits,
                                          String manifestSource) {
     var layout = parseManifest(manifest, manifestSource, limits);
     var expansion = new FgOciExpansion(limits);
-    var configJson = getConfigJson(registryUrl, repoName, layout.configDigest(), layout.configSize(), authToken);
+    var configJson = getConfigJson(registryUrl, repoName, layout.configDigest(), layout.configSize(), auth);
     var imageConfig = parseImageConfig(configJson, format("image config [%s]", layout.configDigest()));
 
     final long totalBytes = layout.totalBytes();
@@ -692,7 +745,7 @@ public class FgDockerIo {
         var bytesAtLayerStart = bytesDone[0];
 
         var blobFile = ensureBlob(store, canonicalDigest, expectedSize, file ->
-            downloadBlob(registryUrl, repoName, canonicalDigest, file, authToken, progress, bytesDone, totalBytes),
+            downloadBlob(registryUrl, repoName, canonicalDigest, file, auth, progress, bytesDone, totalBytes),
           () -> {
             bytesDone[0] = bytesAtLayerStart;
             progress.onBytes(bytesDone[0], totalBytes);
@@ -720,44 +773,45 @@ public class FgDockerIo {
   public static FgImage extract(String dockerImageUri, File rootfsDir, FgOciStore store,
                                 String architecture, String os,
                                 FgOciProgress progress, FgOciLimits limits) {
+    return extract(dockerImageUri, rootfsDir, store, architecture, os, progress, limits, FgRegistryAuthPolicy.empty());
+  }
+
+  public static FgImage extract(String dockerImageUri, File rootfsDir, FgOciStore store,
+                                FgOciProgress progress, FgRegistryAuthPolicy policy) {
+    return extract(dockerImageUri, rootfsDir, store, dockerArch, dockerOs, progress, FgOciLimits.defaults(), policy);
+  }
+
+  public static FgImage extract(String dockerImageUri, File rootfsDir, FgOciStore store,
+                                String architecture, String os,
+                                FgOciProgress progress, FgOciLimits limits, FgRegistryAuthPolicy policy) {
+    Objects.requireNonNull(policy, "policy");
     var ref = FgImageRef.parse(dockerImageUri);
     var registryUrl = "https://"
-      + (ref.registryKey.equals(dockerTld) ? "registry-1.docker.io" : ref.registry)
+      + (ref.registryKey.equals(DOCKER_HUB_REGISTRY) ? DOCKER_HUB_ENDPOINT : ref.registry)
       + "/v2/";
+    var auth = new FgRegistryAuth(
+      policy, ref.registryKey, URI.create(registryUrl), ref.repository, client, REQUEST_TIMEOUT
+    );
 
     var repoName = ref.repository;
     var imageTag = ref.tag;
     var manifestUrl = registryUrl + repoName + "/manifests/" + imageTag;
 
-    String authToken = null;
-    if (ref.registryKey.equals(dockerTld)) {
-      authToken = requestAuthToken(
-        dockerAuthTld,
-        format("service=%s", dockerService),
-        format("scope=repository:%s:pull", repoName)
-      );
-    } else if (ref.registryKey.equals(githubTld)) {
-      authToken = requestAuthToken(
-        githubTld,
-        format("scope=repository:%s:pull", repoName)
-      );
-    }
-
     log.info("Retrieving manifest: {}", manifestUrl);
 
-    var manifest = getJsonResponse(manifestUrl, authToken, mimeTypeDockerManifestV2, mimeTypeOciManifestV1, mimeTypeOciImageV1);
+    var manifest = getJsonResponse(manifestUrl, auth, mimeTypeDockerManifestV2, mimeTypeOciManifestV1, mimeTypeOciImageV1);
 
     if (manifest.has("manifests")) {
       var oDigest = selectIndexDigest(manifest, architecture, os, manifestUrl);
       if (oDigest != null) {
         var digestUrl = format("%s%s/manifests/%s", registryUrl, repoName, oDigest);
-        var manifest0 = getJsonResponse(digestUrl, authToken, mimeTypeOciManifestV1);
-        return processManifest(manifest0, registryUrl, repoName, authToken, store, rootfsDir, progress, limits, digestUrl)
+        var manifest0 = getJsonResponse(digestUrl, auth, mimeTypeOciManifestV1);
+        return processManifest(manifest0, registryUrl, repoName, auth, store, rootfsDir, progress, limits, digestUrl)
           .withSource(ref.source);
       }
       throw FgOciManifestValid.manifestNotFound(ref.source, architecture, os);
     }
-    return processManifest(manifest, registryUrl, repoName, authToken, store, rootfsDir, progress, limits, manifestUrl)
+    return processManifest(manifest, registryUrl, repoName, auth, store, rootfsDir, progress, limits, manifestUrl)
       .withSource(ref.source);
   }
 

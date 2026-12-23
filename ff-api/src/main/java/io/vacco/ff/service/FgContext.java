@@ -3,6 +3,7 @@ package io.vacco.ff.service;
 import com.google.gson.Gson;
 import io.vacco.ff.api.FgApi;
 import io.vacco.ff.net.FgNetCap;
+import io.vacco.ff.oci.FgRegistryAuthPolicy;
 import io.vacco.ff.net.FgProc;
 import io.vacco.ff.util.FgIo;
 import io.vacco.ff.util.FgMounts;
@@ -57,7 +58,9 @@ public class FgContext implements Closeable {
     }
     log.info("vm launcher capability ok ({})", cap.source());
 
-    svc = new FgStackSvc(FgOptions.vmDir, FgOptions.ociDir, new Gson());
+    var authPolicy = FgRegistryAuthPolicy.of(FgOptions.tokenRegistries);
+    log.info("token registries: {}", authPolicy.registries());
+    svc = new FgStackSvc(FgOptions.vmDir, FgOptions.ociDir, new Gson(), authPolicy);
     api = new FgApi(svc, new Gson(), FgOptions.host, FgOptions.port);
   }
 

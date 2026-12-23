@@ -41,6 +41,28 @@ public final class FgImageRef {
     }
   }
 
+  public static String registryKey(String registryPart) {
+    if (registryPart == null || registryPart.isEmpty()) {
+      throw invalid("Registry host is missing", String.valueOf(registryPart));
+    }
+    for (int i = 0; i < registryPart.length(); i++) {
+      char c = registryPart.charAt(i);
+      if (Character.isWhitespace(c) || Character.isSpaceChar(c) || Character.isISOControl(c)) {
+        throw invalid("Registry host contains whitespace or control characters", registryPart);
+      }
+    }
+    if (registryPart.contains("://")) {
+      throw invalid("Registry host must not include a scheme", registryPart);
+    }
+    if (registryPart.indexOf('/') >= 0 || registryPart.indexOf('?') >= 0
+        || registryPart.indexOf('#') >= 0 || registryPart.indexOf('\\') >= 0
+        || registryPart.indexOf('@') >= 0) {
+      throw invalid("Registry host contains invalid URL characters", registryPart);
+    }
+    validateRegistry(registryPart, registryPart);
+    return registryPart.toLowerCase(Locale.ROOT);
+  }
+
   public static FgImageRef parse(String source) {
     if (source == null || source.isEmpty()) {
       throw invalid("Image reference is missing", String.valueOf(source));

@@ -700,6 +700,23 @@ auth tokens must be non-blank strings. Optional/nullable OCI fields remain
 accepted (`platform` on index descriptors, nullable image-config fields, older
 `fsLayers`/`blobSum` manifests). Response JSON bodies are bounded in size.
 
+**Anonymous Bearer token auth.** `FgDockerIo` has no built-in registry auth
+allowlist. Registries are enabled through `--token-registries` (comma-separated
+and repeatable; the Java default is none). On a `401` response with
+`WWW-Authenticate: Bearer`, the client parses `realm`, `service`, and `scope`
+and requests an anonymous token from the realm, accepting either `token` or
+`access_token` in the token JSON. The realm must be an absolute HTTP(S) URL
+with HTTPS required from an HTTPS registry (no downgrade), no userinfo or
+fragment, and a host equal to or a subdomain of the allowlisted registry host.
+That same host check applies to token-endpoint redirects. Tokens are cached in
+memory per extraction keyed by registry, repository, service, and scope; a
+cached token that receives `401` is refreshed once, while a fresh token that
+still receives `401` fails without looping. `403` remains non-retryable.
+Challenge/realm/token errors are actionable and never include token values.
+The generated systemd unit passes `--token-registries=docker.io,ghcr.io` by
+default; add entries such as `codefloe.com` to that list. Private registry
+credentials remain out of scope (issue #10).
+
 
 ## 21. Docker-in-VM bridge networking
 

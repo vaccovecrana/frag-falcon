@@ -2,7 +2,9 @@ package io.vacco.ff;
 
 import io.vacco.ff.net.FgProc;
 import io.vacco.ff.oci.FgDockerIo;
+import io.vacco.ff.oci.FgOciProgress;
 import io.vacco.ff.oci.FgOciStore;
+import io.vacco.ff.oci.FgRegistryAuthPolicy;
 import io.vacco.ff.schema.FgService;
 import io.vacco.ff.schema.FgServiceStatus;
 import io.vacco.ff.schema.FgStack;
@@ -36,6 +38,10 @@ public class FgTest {
   private static File rootfs;
   private static File cowsayRootfs;
 
+  public static FgRegistryAuthPolicy registryAuthPolicy(String... registries) {
+    return FgRegistryAuthPolicy.of(List.of(registries));
+  }
+
   public static synchronized File rootfs() {
     try {
       Files.createDirectories(WORK.toPath());
@@ -44,7 +50,8 @@ public class FgTest {
     }
     if (rootfs == null) {
       var r = new File(WORK, "rootfs");
-      FgDockerIo.extract("docker.io/library/alpine:latest", r, new FgOciStore(new File(WORK, "oci"), new File(WORK, "oci")));
+      FgDockerIo.extract("docker.io/library/alpine:latest", r, new FgOciStore(new File(WORK, "oci"), new File(WORK, "oci")),
+        FgOciProgress.NOOP, registryAuthPolicy("docker.io"));
       rootfs = r;
     }
     return rootfs;
@@ -62,7 +69,8 @@ public class FgTest {
     }
     if (cowsayRootfs == null) {
       var r = new File(WORK, "cowsay-rootfs");
-      FgDockerIo.extract("docker.io/grycap/cowsay:latest", r, new FgOciStore(new File(WORK, "oci"), new File(WORK, "oci")));
+      FgDockerIo.extract("docker.io/grycap/cowsay:latest", r, new FgOciStore(new File(WORK, "oci"), new File(WORK, "oci")),
+        FgOciProgress.NOOP, registryAuthPolicy("docker.io"));
       cowsayRootfs = r;
     }
     return cowsayRootfs;
