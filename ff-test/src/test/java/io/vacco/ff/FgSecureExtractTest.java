@@ -210,6 +210,37 @@ public class FgSecureExtractTest {
       FgRoot.extractTar(root2, tar2);
     });
 
+    it("extracts binary NUL PAX xattr values for ignored keys", () -> {
+      var cap = new byte[]{0x01, 0x00, 0x00, 0x02, 0x40, 0x00, 0x00, 0x00};
+
+      var root = freshRoot();
+      var tar = new File(FgTest.WORK, "pax-binary-xattr.tar");
+      writeTar(tar,
+        pax("SCHILY.xattr.security.capability", cap),
+        file("usr/bin/newuidmap", "map", 04755));
+      FgRoot.extractTar(root, tar);
+      assertEquals("map", Files.readString(new File(root, "usr/bin/newuidmap").toPath()));
+
+      var root2 = freshRoot();
+      var tar2 = new File(FgTest.WORK, "pax-global-binary-xattr.tar");
+      writeTar(tar2,
+        pax('g', paxRecord("SCHILY.xattr.security.capability", cap)),
+        file("usr/bin/newgidmap", "gmap"));
+      FgRoot.extractTar(root2, tar2);
+      assertEquals("gmap", Files.readString(new File(root2, "usr/bin/newgidmap").toPath()));
+
+      var root3 = freshRoot();
+      var tar3 = new File(FgTest.WORK, "pax-path-and-binary-xattr.tar");
+      writeTar(tar3,
+        pax('x',
+          paxRecord("path", "bin/renamed".getBytes(StandardCharsets.UTF_8)),
+          paxRecord("SCHILY.xattr.security.capability", cap)),
+        file("placeholder", "renamed"));
+      FgRoot.extractTar(root3, tar3);
+      assertEquals("renamed", Files.readString(new File(root3, "bin/renamed").toPath()));
+      assertFalse(new File(root3, "placeholder").exists());
+    });
+
     it("adds owner-write to read-only files and owner-rwx to read-only dirs", () -> {
       var root = freshRoot();
       var tar = new File(FgTest.WORK, "normalize.tar");

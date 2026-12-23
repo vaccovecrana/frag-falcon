@@ -359,10 +359,13 @@ on the tar structure itself:
   zero block is rejected (`EIO`/`EINVAL`). A complete archive carries the
   standard two 512-byte zero end blocks.
 - PAX (`x`) and global (`g`) extended headers are parsed strictly: record
-  lengths, trailing newlines and `key=value` syntax must be valid, and PAX
-  `size` must be a non-negative decimal value within bounds. PAX metadata
-  payloads are capped before allocation, and metadata is read in full rather
-  than silently truncated.
+  lengths, trailing newlines and `key=value` syntax must be valid, keys and
+  interpreted string values (`path`, `linkpath`) must not contain NUL bytes,
+  and PAX `size` must be a non-negative decimal value within bounds.
+  Binary/NUL values for ignored keys (such as `SCHILY.xattr.*` file
+  capabilities) are accepted and ignored; extended attributes are not applied.
+  PAX metadata payloads are capped before allocation, and metadata is read in
+  full rather than silently truncated.
 - Entry paths: relative, no `..`, no leading `/`, and at most 4095 bytes —
   otherwise provisioning fails (overlong paths return `ENAMETOOLONG`). Path
   validation runs before whiteout handling.

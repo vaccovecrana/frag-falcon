@@ -27,7 +27,8 @@ VPN.
   with `openat2(RESOLVE_IN_ROOT)`-style operations, so a malicious layer cannot
   escape the target directory via symlinks or `..` traversal. Tar headers are
   checksum-validated, truncated archives and malformed PAX/extended headers are
-  rejected, declared sizes are bounded and checked for overflow, directory/
+  rejected (binary values for ignored keys such as `SCHILY.xattr.*` are ignored,
+  not applied), declared sizes are bounded and checked for overflow, directory/
   file/symlink type collisions fail fast, and whiteout/opaque removal checks
   allocation/read/unlink failures with a bounded recursion depth. Rootless
   extraction deliberately assigns ownership to the service user (guest root);
